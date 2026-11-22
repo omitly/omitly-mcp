@@ -195,7 +195,7 @@ test("check_redaction keeps the genuine wasm check result", async () => {
     doc,
   );
   const v = res.structuredContent.verdict;
-  // omitly#1864: sample.pdf has visible identifiers, so the presented check's Safe to Send is held back.
+  // sample.pdf has visible identifiers: since omitly#1930 the engine itself lowers the presented check to Needs Review (omitly#1864's reconcile is the backstop).
   assert.equal(v.verdict, "needs_review");
   assert.equal(v.blocking, false);
   assert.equal(v.reason_code, null);

@@ -18,10 +18,15 @@
  * `initialize` handshake and a `tools/list` naming every tool. Direct (non-
  * symlinked) invocation is covered too, so a "fix" that only works via a
  * symlink also fails.
+ *
+ * omitly#1910: the child writes per-user state (`clients/<name>-<pid>.json` on initialize), so
+ * every spawn gets `OMITLY_STATE_DIR` and `HOME` pointed into its own temp dir, and the dir is
+ * removed afterwards. Before this, each run left an `omitly-mcp-bin-smoke-<pid>.json` in the
+ * developer's real `~/.omitly/clients`.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,7 +74,15 @@ function handshake(entry: string, cwd: string): Promise<Handshake> {
     const child = spawn(process.execPath, [entry], {
       cwd,
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, OMITLY_ALLOWED_DIR: cwd },
+      // omitly#1910: keep the child's per-user state (clients/, usage, ...) inside `cwd`.
+      env: {
+        ...process.env,
+        OMITLY_ALLOWED_DIR: cwd,
+        OMITLY_STATE_DIR: stateDirFor(cwd),
+        OMITLY_DATA_DIR: path.join(cwd, "data"),
+        HOME: cwd,
+        USERPROFILE: cwd,
+      },
     });
 
     let stdout = "";
@@ -160,16 +173,40 @@ function tempDir(prefix: string): string {
   return realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
 }
 
+/** Where a spawned child's state goes: inside its own temp dir, never the real `~/.omitly` (omitly#1910). */
+function stateDirFor(cwd: string): string {
+  return path.join(cwd, "state");
+}
+
+/** Run `fn` in a fresh temp dir, assert the child's `clients/` file landed in the REDIRECTED state
+ *  dir (so the redirect is proven live, not assumed), and always remove the dir. */
+async function inTempDir(prefix: string, fn: (cwd: string) => Promise<void>): Promise<void> {
+  const cwd = tempDir(prefix);
+  try {
+    await fn(cwd);
+    const clients = path.join(stateDirFor(cwd), "clients");
+    assert.ok(existsSync(clients), "the child wrote no clients/ file under OMITLY_STATE_DIR");
+    assert.ok(
+      readdirSync(clients).some((f) => f.startsWith("omitly-mcp-bin-smoke-")),
+      "the smoke client's file is not under OMITLY_STATE_DIR",
+    );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 test("the built bin connects stdio when invoked DIRECTLY", async () => {
-  const cwd = tempDir("omitly-mcp-bin-direct-");
-  assertHandshake(await handshake(DIST_INDEX, cwd), "direct");
+  await inTempDir("omitly-mcp-bin-direct-", async (cwd) => {
+    assertHandshake(await handshake(DIST_INDEX, cwd), "direct");
+  });
 });
 
 test("the built bin connects stdio when invoked through an npm-bin-style SYMLINK", async () => {
   // Mirrors what `npm install`/`npx` actually create: a RELATIVE symlink in a
   // sibling `.bin` directory pointing at the package's dist entry.
-  const cwd = tempDir("omitly-mcp-bin-symlink-");
-  const link = path.join(cwd, "omitly-mcp");
-  symlinkSync(path.relative(cwd, realpathSync(DIST_INDEX)), link);
-  assertHandshake(await handshake(link, cwd), "symlink");
+  await inTempDir("omitly-mcp-bin-symlink-", async (cwd) => {
+    const link = path.join(cwd, "omitly-mcp");
+    symlinkSync(path.relative(cwd, realpathSync(DIST_INDEX)), link);
+    assertHandshake(await handshake(link, cwd), "symlink");
+  });
 });

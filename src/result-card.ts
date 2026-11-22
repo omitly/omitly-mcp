@@ -20,8 +20,8 @@
  */
 
 import { type Outcome } from "./outcome.js";
-import { parseCheckEnvelope, parseSealEnvelope } from "./replies.js";
-import { engineLine, safeText, VISIBLE_TEXT_INFO_PREFIX as VISIBLE_TEXT_LINE_PREFIX } from "./verdict-rule.js";
+import { parseCheckEnvelope, parseCheckVerdict, parseSealEnvelope } from "./replies.js";
+import { engineLine, passSummary, safeText, VISIBLE_TEXT_INFO_PREFIX as VISIBLE_TEXT_LINE_PREFIX, type ResultLike } from "./verdict-rule.js";
 
 /** Wording from the desktop Check screen (omitly#1266), the subset the card uses. */
 export const COPY = {
@@ -565,11 +565,18 @@ export function buildCheckModel(sc: Json, pdfPath: string | null, ctx: CardConte
     footer = parts.join(" · ");
   }
 
+  // v0.2.5 (errata 1): a genuine pass shows the server's fixed pass sentence, not the engine's (whose "passed" `engineLine` would mask).
+  // Only when the issued outcome is `safe_to_send` AND the verdict satisfies the whole pass contract; anything else keeps the engine's line.
+  const passLine =
+    outcome === "safe_to_send" && parseCheckVerdict(sc.verdict).ok
+      ? passSummary({ verdict: raw.state, blocking: raw.blocking, result: raw.result as ResultLike | null, reason_code: (sc.verdict as Json).reason_code }, outcome)
+      : null;
+
   return {
     kind: "check",
     look,
     title: visible ? VISIBLE_COPY.title(visible.total) : LOOK_TITLES[verdictLook],
-    line: visible ? VISIBLE_COPY.line(visible.total) : r && typeof r.summary === "string" ? engineLine(r.summary) : COPY.couldNotRun,
+    line: visible ? VISIBLE_COPY.line(visible.total) : passLine ?? (r && typeof r.summary === "string" ? engineLine(r.summary) : COPY.couldNotRun),
     suffix: "Check",
     meta: headerMeta(pdfPath, extra),
     sections,

@@ -1,6 +1,6 @@
 # omitly-mcp pass contract (omitly#1864)
 
-**v0.2.4**, 2026-11-17 (v0.2 plus the Errata v0.2.1 to v0.2.4 sections at the end). It supersedes v0.1 and resolves the EGM review
+**v0.2.5**, 2026-11-19 (v0.2 plus the Errata v0.2.1 to v0.2.5 sections at the end). It supersedes v0.1 and resolves the EGM review
 (`scratchpad/egm-pass-contract.md`: B1–B8, M1–M13, Nits) and the owner's decisions of 16 Nov (§9).
 It is written against `feat/1864-r4-rebased` at f179b998. Line numbers are pinned to that commit;
 expect drift on a rebased branch.
@@ -967,3 +967,26 @@ the E9 field fuzz (v023 tests) now rotates the variants below over every string 
    decisions.ts), the record's own `id` must equal it, and the desktop mints ids as 12 random bytes in hex
    (`newProposalId`, desktop.ts). It is now also printed only through `idText`: the validated shape, else
    "(unrecognised id)". E9c fuzzes `id` too (a record whose id differs is an error with fixed wording).
+
+## Errata v0.2.5
+
+From omitly#1949: a check that really passed printed "Every mandatory check that applies to this file •." because the engine's own
+pass sentence went through `engineLine` and `safeText` masked its word "passed". The mask is right for engine text and stays
+exactly as it is. Tests: `src/pass-summary-1949.test.ts`, `mcpb/server/pass-summary-1949.test.js`.
+
+1. **The pass summary in text is the server's own fixed sentence (§6.3, §6.4).** For an issued `safe_to_send`, the summary in the
+   verdict line of a tool's text, and the card's one-line summary, is `passSummary` (src/verdict-rule.ts, ported to
+   mcpb/server/verdict.js, and in the overlay's `index.js` with the bundle's): the constant "Every mandatory check that applies to
+   this file passed." and one typed field, the page count ("1 page checked." / "N pages checked."), and nothing else. No engine
+   string is put into it. The engine's own summary is never printed on a pass. It is returned only when ALL of these hold,
+   otherwise the caller prints exactly what it printed before (the engine's summary through `engineLine`):
+   - the outcome the server issued (`passOutcome`, then `reconcileVerdict`) is `safe_to_send`. The verdict's own word is not
+     enough: the text and the card receive the issued outcome as an argument (`verdictHeading(v, issued.outcome)`; the card's
+     `outcome`), and a call without one prints the engine path;
+   - the verdict passes the whole contract (`parseCheckVerdict`) and `passSummary` re-checks the typed fields it uses: not
+     blocking, no reason code, nothing under problems, review, decisions or reasons, something under checked;
+   - `pagesTotal` is a whole number from 1 to 1,000,000 and `pagesRead` equals it.
+   The engine's "N of the M checks did not apply to this file (below)" tail is not rebuilt: its counts are not typed fields of
+   the result. The lines the check lists under "Could not be checked" are still printed. `structuredContent` is unchanged (it keeps
+   the engine's summary). Nothing else in §6.3 changes: the matcher, `PASS_PHRASES` and `ENGINE_COPY_NEGATIONS` are as they were,
+   and a non-pass text still holds no pass wording.

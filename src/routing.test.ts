@@ -235,7 +235,7 @@ test("[native] check_redaction routes to the native engine, not wasm", async () 
     assert.equal(res.structuredContent.evaluation, undefined, "a native-engine result never carries the free-tier mark");
     assert.ok(!textOf(res).includes("is not a removal certificate"), "a native-engine result never carries the free-tier notice");
     // omitly#1267: the verdict came from the native `check` (the stub's marker),
-    // not from the bundled wasm (which reads sample.pdf as safe_to_send).
+    // not from the bundled wasm (which reads sample.pdf as needs_review since omitly#1930, with its own summary).
     assert.equal(res.structuredContent.verdict.verdict, "needs_review");
     assert.equal(res.structuredContent.verdict.blocking, true);
     assert.equal(res.structuredContent.verdict.result.summary, "NATIVE-STUB-VERDICT");
@@ -315,8 +315,9 @@ test("[wasm] check_redaction uses wasm and returns the real findings", async () 
     assert.equal(res.structuredContent.evaluation, true);
     assert.ok(textOf(res).includes("This check finds likely leaks. It does not remove anything and is not a removal certificate."), "the check notice is in the text");
     // omitly#1267: the bundled wasm's `check`. sample.pdf's identifiers are VISIBLE page text: the
-    // presented check (hidden, covered and recoverable content) passes, but omitly#1864: a result
-    // that lists findings is never Safe to Send, so the verdict is Needs Review (not blocking).
+    // presented check (hidden, covered and recoverable content) passes, but since omitly#1930 the engine
+    // itself lowers a would-be Safe to Send over visible sensitive-looking text to Needs Review (not blocking;
+    // omitly#1864's server-side reconcile is the second line of defence).
     const v = res.structuredContent.verdict;
     assert.equal(v.verdict, "needs_review");
     assert.equal(v.blocking, false);

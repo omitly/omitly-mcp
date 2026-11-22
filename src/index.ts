@@ -43,7 +43,7 @@ import {
   RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/server";
 import { withVersion } from "./result-card.js";
-import { applyScanToVerdict, engineLine, reconcileVerdict, safeText, textOffPage, textRegions } from "./verdict-rule.js";
+import { applyScanToVerdict, engineLine, passSummary, reconcileVerdict, safeText, textOffPage, textRegions } from "./verdict-rule.js";
 import { auditCaps, auditLabel, BENIGN_DISCLOSURES, capped, isFailure, OUTCOMES, passOutcome, sealCaps, sealState, sidecarCaps, WHY, type Cap, type Issued, type ParsedAudit } from "./outcome.js";
 import { disclosureLabel } from "./coverage-rule.js";
 import { checkLegOf, parseCheckVerdict, parseLocateReply, parseRedactAudit, parseScanReply, parseSealReply, parseSidecarVerifyReply, scanLegOf, unusableReplyMessage, type ScanReply } from "./replies.js";
@@ -1298,7 +1298,7 @@ function toOutputVerdict(raw: any) {
 /** The verdict as text: the heading (the same three states the desktop
  *  shows), the check's own summary, then its sections exactly as the engine
  *  wrote them — fixed lines with page numbers, never document text. */
-export function verdictHeading(v: z.infer<typeof checkVerdictOutputSchema>): string {
+export function verdictHeading(v: z.infer<typeof checkVerdictOutputSchema>, issuedOutcome?: string): string {
   const r = v.result;
   const lines = (title: string, items: { text: string; pages?: number[] }[] | undefined) =>
     items && items.length
@@ -1306,7 +1306,7 @@ export function verdictHeading(v: z.infer<typeof checkVerdictOutputSchema>): str
         items.map((i) => `    - ${engineLine(i.text)}${i.pages ? ` (pages ${i.pages.join(", ")})` : ""}`).join("\n")
       : "";
   return (
-    verdictHeadline(v) +
+    verdictHeadline(v, issuedOutcome) +
     lines("Checked", r?.checked) +
     lines("Problems", r?.problems) +
     lines("Review", r?.review) +
@@ -1325,11 +1325,22 @@ function verdictLabel(v: z.infer<typeof checkVerdictOutputSchema>): string {
       : "Cannot Verify";
 }
 
-function verdictHeadline(v: z.infer<typeof checkVerdictOutputSchema>): string {
+/** v0.2.5 (errata 1): the summary a verdict prints. A genuine pass (the ISSUED outcome is `safe_to_send` and the verdict satisfies the whole
+ *  pass contract) prints the server's own fixed sentence (`passSummary`); every other case prints the engine's summary through `engineLine`,
+ *  exactly as before. `issuedOutcome` absent means "not known to be a pass". */
+function verdictSummary(v: z.infer<typeof checkVerdictOutputSchema>, issuedOutcome: string | undefined): string {
+  if (issuedOutcome === "safe_to_send" && parseCheckVerdict(v).ok) {
+    const fixed = passSummary(v, issuedOutcome);
+    if (fixed !== null) return ` ${fixed}`;
+  }
+  return v.result?.summary ? ` ${engineLine(v.result.summary)}` : "";
+}
+
+function verdictHeadline(v: z.infer<typeof checkVerdictOutputSchema>, issuedOutcome?: string): string {
   const label = verdictLabel(v);
   return (
     `Check verdict: ${label}.` +
-    (v.result?.summary ? ` ${engineLine(v.result.summary)}` : "") +
+    verdictSummary(v, issuedOutcome) +
     ` (A verdict about this check, limited to what it covered: hidden, covered and ` +
     `recoverable content, and the sensitive-looking text the pattern scan lists. ` +
     `It is not a statement that the document is safe.)`
@@ -1632,7 +1643,7 @@ function buildCheckResult(p: PipelineOk, pdfPath: string): { text: string; struc
       (pass
         ? `✅ Safe to Send: the engine's check passed and the pattern scan read every page and found nothing in this file.\n\n`
         : `The pattern scan listed nothing in the part of this file that it read.\n\n`) +
-      `${verdictHeading(verdict)}\n\n${scope}\n\n` +
+      `${verdictHeading(verdict, issued.outcome)}\n\n${scope}\n\n` +
       `This is a scoped result, not a completeness guarantee — the surfaces listed as NOT inspected, plus names/addresses (which need human or model review), are out of scope.`;
     return { text, structured };
   }
@@ -1649,7 +1660,7 @@ function buildCheckResult(p: PipelineOk, pdfPath: string): { text: string; struc
   const text =
     lead +
     `⚠️ LEAK: this "redacted" PDF still contains ${total} sensitive item(s) (${tally}) — the redaction did not actually remove the data.\n\n` +
-    `${verdictHeading(verdict)}\n\n${parts.join("\n\n")}\n\n${scope}\n\n` +
+    `${verdictHeading(verdict, issued.outcome)}\n\n${parts.join("\n\n")}\n\n${scope}\n\n` +
     `Previews are masked; the raw values stayed on-device. This check does not remove anything. Omitly can remove what was found if the user asks.`;
   return { text, structured };
 }

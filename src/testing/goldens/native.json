@@ -528,7 +528,7 @@
      "raster_pages": [],
      "scan_complete": true
     },
-    "inputSha256": "581054744c7186ec1e82252a2eeb52c2c8057f24ba20170981868e6d2ec40550",
+    "inputSha256": "c7ae9badd0724e00e76aa6bdbb3d98db18391737ed4e2c6c8d3eeaff5d95f8e7",
     "off_page": [],
     "ok": true,
     "regions": [],
@@ -557,7 +557,7 @@
      "raster_pages": [],
      "scan_complete": true
     },
-    "inputSha256": "1452c37cc086e5b54537776a9beaacba1bde8a292c6c33c07f8c45dbb4c4cce3",
+    "inputSha256": "7d013542cd07952a5e1e9be08fc12391d5d036c3ab94ebf27f3c2f70677f0dc2",
     "off_page": [],
     "ok": true,
     "regions": [
@@ -618,19 +618,12 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:07Z",
+      "checkedAt": "2026-11-22T02:13:24Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
        {
         "text": "The file has document properties or metadata, such as an author or a title. A check does not remove them."
-       },
-       {
-        "pages": [
-         1,
-         2
-        ],
-        "text": "Sensitive-looking text is visible on pages 1 and 2 (3 values)."
        }
       ],
       "notChecked": [
@@ -662,13 +655,21 @@
       "problems": [],
       "producer": null,
       "reasons": [],
-      "review": [],
+      "review": [
+       {
+        "pages": [
+         1,
+         2
+        ],
+        "text": "Sensitive-looking text is visible on pages 1 and 2 (3 values)."
+       }
+      ],
       "sha256": "5fa54f4cac879f9e2ce75c9b7438cf9cedc3a81c3fdabf9b89958a94a41818cf",
       "sizeBytes": 1634,
-      "state": "safe_to_send",
-      "summary": "Every mandatory check that applies to this file passed. 2 pages checked. 6 of the 15 checks did not apply to this file (below)."
+      "state": "needs_review",
+      "summary": "Sensitive-looking text is visible in this file. Review it before sending."
      },
-     "verdict": "safe_to_send"
+     "verdict": "needs_review"
     },
     "ok": true
    }
@@ -702,7 +703,7 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:07Z",
+      "checkedAt": "2026-11-22T02:13:24Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
@@ -776,7 +777,7 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:07Z",
+      "checkedAt": "2026-11-22T02:13:24Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [],
@@ -853,7 +854,7 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:07Z",
+      "checkedAt": "2026-11-22T02:13:24Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [],
@@ -914,7 +915,7 @@
       "blocking": false,
       "canWrite": false,
       "checked": [],
-      "checkedAt": "2026-11-16T23:48:07Z",
+      "checkedAt": "2026-11-22T02:13:25Z",
       "decisions": [],
       "information": [],
       "notChecked": [
@@ -972,7 +973,7 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:07Z",
+      "checkedAt": "2026-11-22T02:13:25Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
@@ -1053,7 +1054,7 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:08Z",
+      "checkedAt": "2026-11-22T02:13:25Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
@@ -1137,7 +1138,7 @@
         "text": "No form field holds a value that is not shown on a page"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:08Z",
+      "checkedAt": "2026-11-22T02:13:25Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
@@ -1209,7 +1210,7 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:08Z",
+      "checkedAt": "2026-11-22T02:13:25Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [],
@@ -1289,12 +1290,12 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:09Z",
+      "checkedAt": "2026-11-22T02:13:26Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
        {
-        "text": "This file carries an Omitly report (omitly-audit.json) sealed with key 9a:f9:33:48:ce:c6:a6:d8:cf:1d:c1:d5:e7:48:f0:61. The report records: Safe to Send. A seal shows the file is unchanged since it was sealed, not who sealed it, so check that key is the sender's before relying on the report."
+        "text": "This file carries an Omitly report (omitly-audit.json) sealed with key 13:b5:e7:3b:a1:cf:88:5a:2b:34:60:d8:aa:8e:8a:b4. The report records: Safe to Send. A seal shows the file is unchanged since it was sealed, not who sealed it, so check that key is the sender's before relying on the report."
        }
       ],
       "notChecked": [
@@ -1327,8 +1328,8 @@
       "producer": null,
       "reasons": [],
       "review": [],
-      "sha256": "581054744c7186ec1e82252a2eeb52c2c8057f24ba20170981868e6d2ec40550",
-      "sizeBytes": 32581,
+      "sha256": "c7ae9badd0724e00e76aa6bdbb3d98db18391737ed4e2c6c8d3eeaff5d95f8e7",
+      "sizeBytes": 32719,
       "state": "safe_to_send",
       "summary": "Every mandatory check that applies to this file passed. 2 pages checked. 6 of the 15 checks did not apply to this file (below)."
      },
@@ -1347,7 +1348,7 @@
       "blocking": false,
       "canWrite": false,
       "checked": [],
-      "checkedAt": "2026-11-16T23:48:12Z",
+      "checkedAt": "2026-11-22T02:13:31Z",
       "decisions": [],
       "information": [],
       "notChecked": [
@@ -1840,7 +1841,7 @@
        "text": "Omitly's detector found no identifiers it recognises in the page text"
       }
      ],
-     "checkedAt": "2026-11-16T23:48:08.548554Z",
+     "checkedAt": "2026-11-22T02:13:26.119915Z",
      "decidedBy": [
       {
        "text": "Decided by: not recorded. The Omitly engine was run directly from the command line."
@@ -1877,8 +1878,8 @@
        "text": "Sealed with a one-time key: there is no known fingerprint to compare it with."
       }
      ],
-     "sha256": "581054744c7186ec1e82252a2eeb52c2c8057f24ba20170981868e6d2ec40550",
-     "sizeBytes": 32581,
+     "sha256": "c7ae9badd0724e00e76aa6bdbb3d98db18391737ed4e2c6c8d3eeaff5d95f8e7",
+     "sizeBytes": 32719,
      "state": "safe_to_send",
      "summary": "The sealed report records that every check that applies to this file passed, and the file is unchanged since it was sealed. What was and was not checked is listed below."
     },
@@ -1911,23 +1912,23 @@
      },
      "operations": [
       {
-       "at": "2026-11-16T23:48:08.658Z",
+       "at": "2026-11-22T02:13:26.264Z",
        "op": "redact"
       },
       {
-       "at": "2026-11-16T23:48:08.658Z",
+       "at": "2026-11-22T02:13:26.264Z",
        "op": "verify_regions"
       },
       {
-       "at": "2026-11-16T23:48:08.693Z",
+       "at": "2026-11-22T02:13:26.309Z",
        "op": "inspect"
       },
       {
-       "at": "2026-11-16T23:48:08.693Z",
+       "at": "2026-11-22T02:13:26.309Z",
        "op": "detector_rescan"
       },
       {
-       "at": "2026-11-16T23:48:08.694Z",
+       "at": "2026-11-22T02:13:26.311Z",
        "op": "build_report"
       },
       {
@@ -2170,7 +2171,7 @@
        },
        "page": 0,
        "reason_code": "PII.SSN",
-       "timestamp": "2026-11-16T23:48:08.548554Z",
+       "timestamp": "2026-11-22T02:13:26.119915Z",
        "verification": {
         "result": "pass"
        }
@@ -2184,7 +2185,7 @@
        },
        "page": 0,
        "reason_code": "PII.EMAIL",
-       "timestamp": "2026-11-16T23:48:08.548554Z",
+       "timestamp": "2026-11-22T02:13:26.119915Z",
        "verification": {
         "result": "pass"
        }
@@ -2198,7 +2199,7 @@
        },
        "page": 1,
        "reason_code": "PII.CARD",
-       "timestamp": "2026-11-16T23:48:08.548554Z",
+       "timestamp": "2026-11-22T02:13:26.119915Z",
        "verification": {
         "result": "pass"
        }
@@ -2233,7 +2234,7 @@
         "text": "Omitly's detector found no identifiers it recognises in the page text"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:08.548554Z",
+      "checkedAt": "2026-11-22T02:13:26.119915Z",
       "decidedBy": [
        {
         "text": "Decided by: not recorded. The Omitly engine was run directly from the command line."
@@ -2282,12 +2283,12 @@
         "text": "Sealed with a one-time key: there is no known fingerprint to compare it with."
        }
       ],
-      "sha256": "581054744c7186ec1e82252a2eeb52c2c8057f24ba20170981868e6d2ec40550",
-      "sizeBytes": 32581,
+      "sha256": "c7ae9badd0724e00e76aa6bdbb3d98db18391737ed4e2c6c8d3eeaff5d95f8e7",
+      "sizeBytes": 32719,
       "state": "safe_to_send",
       "summary": "Every mandatory check that applies to this file passed. 2 pages checked. 3 of the 15 checks did not apply to this file (below)."
      },
-     "sealFingerprint": "9a:f9:33:48:ce:c6:a6:d8:cf:1d:c1:d5:e7:48:f0:61",
+     "sealFingerprint": "13:b5:e7:3b:a1:cf:88:5a:2b:34:60:d8:aa:8e:8a:b4",
      "userVerdict": "safe_to_send",
      "verdict": "pass",
      "warnings": [
@@ -2349,7 +2350,7 @@
        },
        "page": 0,
        "reason_code": "UNSPECIFIED",
-       "timestamp": "2026-11-16T23:48:08.844319Z",
+       "timestamp": "2026-11-22T02:13:26.497269Z",
        "verification": {
         "result": "pass"
        }
@@ -2381,7 +2382,7 @@
         "text": "Nothing remains under the areas Omitly redacted, and the removed text was not found"
        }
       ],
-      "checkedAt": "2026-11-16T23:48:08.844319Z",
+      "checkedAt": "2026-11-22T02:13:26.497269Z",
       "decidedBy": [
        {
         "text": "Decided by: not recorded. The Omitly engine was run directly from the command line."
@@ -2437,12 +2438,12 @@
         "text": "Sealed with a one-time key: there is no known fingerprint to compare it with."
        }
       ],
-      "sha256": "fb7a585a71262b1117ebd5b6c53c671b598c69ed03a017c3f6c94fcd02199950",
-      "sizeBytes": 32072,
+      "sha256": "fc3aa1b5af9dbf54a2724d624990baafb1057370cb33baefa9c69f8bd8374bee",
+      "sizeBytes": 32210,
       "state": "needs_review",
       "summary": "No problems found, but 1 item needs a person to look at it before this file is sent. 2 pages checked."
      },
-     "sealFingerprint": "5f:b6:a8:69:3a:bc:cd:31:2d:ac:5e:59:fe:29:d0:7f",
+     "sealFingerprint": "fd:17:d0:a4:44:40:ec:d8:67:fe:4d:c9:5d:56:4a:e4",
      "userVerdict": "needs_review",
      "verdict": "fail",
      "warnings": [

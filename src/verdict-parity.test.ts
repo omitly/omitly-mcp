@@ -136,7 +136,7 @@ test("check_redaction's verdict is identical from the native engine and the wasm
   assert.ok(FIXTURE_DIR, "sample.pdf fixture not found");
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "omitly-verdict-parity-")));
   const docs: [string, Buffer, string, boolean][] = [
-    // omitly#1864: sample.pdf's identifiers are visible, so the engine's Safe to Send is held back to Needs Review.
+    // sample.pdf's identifiers are visible, so both engines say Needs Review themselves since omitly#1930 (omitly#1864's server reconcile is the backstop).
     ["sample.pdf", readFileSync(path.join(FIXTURE_DIR, "sample.pdf")), "needs_review", false],
     // omitly#1864: this fixture's text layer still lists three identifiers, so it too is held back.
     ["sample.redacted.pdf", readFileSync(path.join(FIXTURE_DIR, "sample.redacted.pdf")), "needs_review", false],

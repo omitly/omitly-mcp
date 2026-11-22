@@ -636,16 +636,16 @@
      "review": [],
      "information": [
       {
-       "text": "This file carries an Omitly report (omitly-audit.json) sealed with key 9a:f9:33:48:ce:c6:a6:d8:cf:1d:c1:d5:e7:48:f0:61. The report records: Safe to Send. A seal shows the file is unchanged since it was sealed, not who sealed it, so check that key is the sender's before relying on the report."
+       "text": "This file carries an Omitly report (omitly-audit.json) sealed with key 13:b5:e7:3b:a1:cf:88:5a:2b:34:60:d8:aa:8e:8a:b4. The report records: Safe to Send. A seal shows the file is unchanged since it was sealed, not who sealed it, so check that key is the sender's before relying on the report."
       }
      ],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-11-16T23:48:12Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
-     "sha256": "581054744c7186ec1e82252a2eeb52c2c8057f24ba20170981868e6d2ec40550",
+     "sha256": "c7ae9badd0724e00e76aa6bdbb3d98db18391737ed4e2c6c8d3eeaff5d95f8e7",
      "canWrite": false,
-     "sizeBytes": 32581,
+     "sizeBytes": 32719,
      "producer": null,
      "decisionChannel": "none"
     },
@@ -655,12 +655,12 @@
   {
    "pdf": "tests/fixtures/sample.pdf",
    "reply": {
-    "verdict": "safe_to_send",
+    "verdict": "needs_review",
     "blocking": false,
     "result": {
-     "state": "safe_to_send",
+     "state": "needs_review",
      "blocking": false,
-     "summary": "Every mandatory check that applies to this file passed. 2 pages checked. 6 of the 15 checks did not apply to this file (below).",
+     "summary": "Sensitive-looking text is visible in this file. Review it before sending.",
      "pagesTotal": 2,
      "pagesRead": 2,
      "checked": [
@@ -707,11 +707,7 @@
       }
      ],
      "problems": [],
-     "review": [],
-     "information": [
-      {
-       "text": "The file has document properties or metadata, such as an author or a title. A check does not remove them."
-      },
+     "review": [
       {
        "text": "Sensitive-looking text is visible on pages 1 and 2 (3 values).",
        "pages": [
@@ -720,9 +716,14 @@
        ]
       }
      ],
+     "information": [
+      {
+       "text": "The file has document properties or metadata, such as an author or a title. A check does not remove them."
+      }
+     ],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-11-16T23:48:12Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "5fa54f4cac879f9e2ce75c9b7438cf9cedc3a81c3fdabf9b89958a94a41818cf",
      "canWrite": false,
@@ -796,7 +797,7 @@
      ],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-11-16T23:48:12Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "2d57a519f7c1b7fa9488838927b13b8a20a84e6f6b89847ca82d80024911c93f",
      "canWrite": false,
@@ -870,7 +871,7 @@
      "information": [],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-11-16T23:48:12Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "70b7096a96efb0a0e6724f95ab71a125b6837ee3b7a5dba04e609b3e056c74d7",
      "canWrite": false,
@@ -944,7 +945,7 @@
      "information": [],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-11-16T23:48:12Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "8db7cced0b4e767abfca868ade1823dc824d7774f7afe6e78be566f9d3e77be3",
      "canWrite": false,
@@ -984,7 +985,7 @@
        "text": "The file is password-protected (encrypted), so its contents could not be read. Remove the password (save a copy without one) and check that copy."
       }
      ],
-     "checkedAt": "2026-11-16T23:48:12Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "893d7a20605f14c8033a4fe0e365ce2ed874e5e44c7883be74cc8742b03c5973",
      "canWrite": false,
@@ -1062,7 +1063,7 @@
      ],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-11-16T23:48:12Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "206cca71d6d9a967c38ce9279bd7c838720a3b2c7b1fc6cd760ac656b452fb42",
      "canWrite": false,
@@ -1137,7 +1138,7 @@
      ],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-11-16T23:48:12Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "1d9b3f0ea205ea3d394a915eaf542370d52c259677acc10fd80b300b514595be",
      "canWrite": false,
@@ -1212,7 +1213,7 @@
      ],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-11-16T23:48:13Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "9a87efdb791701b0dd53f4d54ce512ba5eb54c75c68fb76ea4d78c04a6bc1843",
      "canWrite": false,
@@ -1286,7 +1287,7 @@
      "information": [],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-11-16T23:48:13Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "0d10068c9d2c433a159c22d3e53df0348b879f86f593742de4c1153437d8ef88",
      "canWrite": false,
@@ -1326,7 +1327,7 @@
        "text": "The file is larger than this checker accepts, so it was not read."
       }
      ],
-     "checkedAt": "2026-11-16T23:48:13Z",
+     "checkedAt": "2026-11-22T02:13:31Z",
      "omitlyVersion": "0.1.0",
      "sha256": "",
      "canWrite": false,

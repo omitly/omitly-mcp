@@ -292,9 +292,27 @@ test("4: a sidecar verify 'pass' needs the complete, unique set of ten hidden-co
 // ---- 5. [P1] the two scan legs of check_redaction -------------------------------------------------------------------------------
 
 test("5: a real check that lists visible values beside an empty, complete scan is an execution failure, never Safe to Send (a standalone check stays valid)", async () => {
-  const sampleCheck = () => ({ ok: true, check: clone(native.check.find((e: any) => e.pdf.endsWith("tests/fixtures/sample.pdf")).reply.check) });
+  // omitly#1930: the engine now lowers a would-be Safe to Send itself, so the real sample.pdf check says Needs Review and its visible-text
+  // line sits in `review`. This test needs the OTHER shape: the engine's Safe to Send with the visible-text line beside it in `information`
+  // (what an engine from before #1930 sent, and what a buggy or hostile engine could still send: the pass contract must not trust the engine's
+  // Safe to Send beside findings). The fresh golden no longer supplies it, so `sampleCheck` rebuilds it from the real sample.pdf reply by undoing
+  // exactly the #1930 promotion (check.rs `promote_for_visible_text`) and nothing else. Overridden fields: `verdict` and `result.state` back to
+  // "safe_to_send", `result.summary` back to the engine's pass summary, the line moved from `result.review` to the end of `result.information`.
+  const realSample = () => clone(native.check.find((e: any) => e.pdf.endsWith("tests/fixtures/sample.pdf")).reply.check);
+  assert.equal(realSample().verdict, "needs_review", "apparatus: the fresh golden is the post-#1930 shape");
+  const sampleCheck = () => {
+    const c = realSample();
+    const [line, ...restReview] = c.result.review;
+    assert.ok(line.text.startsWith("Sensitive-looking text is visible on pages 1 and 2 (3 values)") && restReview.length === 0, "the real check lists 3 visible values, as its only review item");
+    c.verdict = "safe_to_send";
+    c.result.state = "safe_to_send";
+    c.result.summary = "Every mandatory check that applies to this file passed. 2 pages checked. 6 of the 15 checks did not apply to this file (below).";
+    c.result.review = [];
+    c.result.information = [...c.result.information, line];
+    return { ok: true, check: c };
+  };
   const lines = sampleCheck().check.result.information.map((i: any) => i.text);
-  assert.ok(lines.some((t: string) => t.startsWith("Sensitive-looking text is visible on pages 1 and 2 (3 values)")), "the real check lists 3 visible values");
+  assert.ok(lines.some((t: string) => t.startsWith("Sensitive-looking text is visible on pages 1 and 2 (3 values)")), "the check lists 3 visible values beside its Safe to Send");
   const emptyScan = clone(native.find.find((e: any) => e.pdf.endsWith("invisible-text.pdf")).reply);
   assert.equal(emptyScan.total_findings, 0);
   const r = await rig();
@@ -311,6 +329,19 @@ test("5: a real check that lists visible values beside an empty, complete scan i
     const both = await r.call("check_redaction");
     assert.equal(both.isError, false);
     assert.equal(both.structuredContent.outcome, "needs_review");
+    // The REAL sample.pdf check (Needs Review, the line in `review`) beside the scan that found the 3 values is the same result.
+    r.script({ find: found, check: { ok: true, check: realSample() } });
+    const real = await r.call("check_redaction");
+    assert.equal(real.isError, false, textOf(real));
+    assert.equal(real.structuredContent.outcome, "needs_review");
+    // The REAL sample.pdf check beside an empty, complete scan (the file changed between the two calls, or a wrong reply): never a pass, whichever
+    // way the server reads it. NOTE: today it is a needs_review RESULT, not the execution failure above, because `legsDisagree`
+    // (verdict-rule.ts) reads only `result.information`, and since omitly#1930 the engine puts this line in `review` when it lowers the verdict.
+    r.script({ find: emptyScan, check: { ok: true, check: realSample() } });
+    const realEmpty = await r.call("check_redaction");
+    assert.doesNotMatch(textOf(realEmpty), POSITIVE, textOf(realEmpty));
+    if (realEmpty.isError) assert.match(textOf(realEmpty), /disagree/);
+    else assert.equal(realEmpty.structuredContent.outcome, "needs_review");
     // The card handed such an envelope draws the error state, not green.
     const env = clone(both.structuredContent);
     Object.assign(env, { clean: true, totalFindings: 0, regions: [], byKind: {}, outcome: "needs_review" });
@@ -372,9 +403,12 @@ test("K1: a survivor-only scan beside an engine Safe to Send is a failed redacti
   assert.equal(covered.survivors.length, 1, "the real scan lists one value under the box");
   const onlySurvivor = { ...covered, regions: [], count: 0, total_findings: 1 };
   assert.equal(parseScanReply(onlySurvivor).ok, true);
+  // The premise is an engine Safe to Send. Since omitly#1930 the real sample.pdf check is Needs Review, so the base is the real clean-text.pdf
+  // check, the engine's own Safe to Send (unchanged: no field is overridden); the scan beside it is the real covered-text.pdf scan.
   const safeCheck = () => {
-    const c = clone(native.check.find((e: any) => e.pdf.endsWith("tests/fixtures/sample.pdf")).reply.check);
-    c.result.information = c.result.information.filter((i: any) => !i.text.startsWith("Sensitive-looking text is visible"));
+    const c = clone(native.check.find((e: any) => e.pdf.endsWith("tests/fixtures/clean-text.pdf")).reply.check);
+    assert.equal(c.verdict, "safe_to_send", "apparatus: the engine said Safe to Send");
+    assert.equal(c.result.state, "safe_to_send");
     return { ok: true, check: c };
   };
   const r = await rig();

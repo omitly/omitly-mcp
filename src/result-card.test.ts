@@ -134,7 +134,9 @@ test("check card: Safe to Send is green, opens What was checked, collapses the r
     }),
   );
   assert.match(html, /data-look="safe"/);
-  assert.match(html, /<h3>Safe to Send<\/h3><p>Fixed summary line from the engine\.<\/p>/);
+  // omitly#1949 (contract v0.2.5): a pass shows the server's fixed pass sentence (the typed page count), not the engine's summary.
+  assert.match(html, /<h3>Safe to Send<\/h3><p>Every mandatory check that applies to this file passed\. 14 pages checked\.<\/p>/);
+  assert.doesNotMatch(html, /Fixed summary line from the engine/);
   assert.deepEqual(headings(html), ["WHAT WAS CHECKED", "COULD NOT BE CHECKED", "INFORMATION (does not affect the result)"]);
   assert.equal(expanded(html, "checked"), "true");
   assert.equal(expanded(html, "notChecked"), "false");

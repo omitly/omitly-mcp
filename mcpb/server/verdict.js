@@ -133,6 +133,24 @@ function reconcileVerdict(v, issued) {
   return done("cannot_verify", false, r && { ...r, state: "cannot_verify", blocking: false, summary: SUMMARY.incomplete, reasons: [...list(r.reasons), ...lines] });
 }
 
+/** v0.2.5 (errata 1): the server's own fixed pass summary (`passSummary` in ../../src/verdict-rule.ts): the constant sentence plus the typed page
+ *  count, only for an ISSUED `safe_to_send` over a verdict that satisfies the whole pass contract; otherwise null (the caller prints what it printed before). */
+const PASS_SUMMARY_LEAD = "Every mandatory check that applies to this file passed.";
+function passSummary(v, issuedOutcome) {
+  if (issuedOutcome !== "safe_to_send") return null;
+  if (!v || v.verdict !== "safe_to_send" || v.blocking !== false) return null;
+  if (v.reason_code !== null && v.reason_code !== undefined) return null;
+  const r = v.result;
+  if (r === null || typeof r !== "object") return null;
+  if (r.state !== "safe_to_send" || r.blocking !== false) return null;
+  const empty = (a) => Array.isArray(a) && a.length === 0;
+  if (!empty(r.problems) || !empty(r.review) || !empty(r.decisions) || !empty(r.reasons)) return null;
+  if (!Array.isArray(r.checked) || r.checked.length === 0) return null;
+  const n = r.pagesTotal;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 1000000 || r.pagesRead !== n) return null;
+  return `${PASS_SUMMARY_LEAD} ${n} ${n === 1 ? "page" : "pages"} checked.`;
+}
+
 /** The two legs of a check agree (`legsDisagree` in ../../src/verdict-rule.ts): a check that lists visible values beside
  *  a scan that found none is no verdict. Returns the reason, or null. Run on the engine's verdict before it is reconciled. */
 function legsDisagree(result, facts) {
@@ -200,6 +218,8 @@ module.exports = {
   reconcileVerdict,
   rewordEmbedded,
   SUMMARY,
+  passSummary,
+  PASS_SUMMARY_LEAD,
   notAPassLead,
   scanFactsOfReply,
   UNDER_MARK_SUMMARY,

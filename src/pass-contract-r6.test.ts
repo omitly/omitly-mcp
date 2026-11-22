@@ -147,7 +147,10 @@ test("1: a v1 'verified' needs metadataScrubbed and no engine warning to read as
 // ---- 2 + 3. [P1][P2] the card's coverage and the dotall disclosure patterns -------------------------------------------------------------
 
 const cleanEnvelope = (notScanned: string[]) => {
-  const covered = clone(native.check.find((e: any) => e.pdf.endsWith("tests/fixtures/sample.pdf")).reply.check);
+  // A complete, clean envelope needs an engine Safe to Send. Since omitly#1930 the real sample.pdf check is Needs Review (its visible-text line),
+  // so the base is the real clean-text.pdf check (the engine's own Safe to Send, 1 page like the coverage below).
+  const covered = clone(native.check.find((e: any) => e.pdf.endsWith("tests/fixtures/clean-text.pdf")).reply.check);
+  assert.equal(covered.result.state, "safe_to_send", "apparatus: the engine said Safe to Send");
   covered.result.information = [];
   return {
     scanComplete: true, clean: true, totalFindings: 0, byKind: {}, regions: [], survivors: [], offPage: [],

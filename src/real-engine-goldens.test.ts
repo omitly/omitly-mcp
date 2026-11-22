@@ -55,7 +55,7 @@ const wasmAsFind = (r: any) => ({
 /** Expected outcome per test PDF: the real engine's verdict beside what its own scan found. The same table
  *  holds for the native engine and the wasm (they are one Rust function). */
 const OUTCOME: Record<string, string> = {
-  "tests/fixtures/sample.pdf": "needs_review", // engine: Safe to Send, but the scan lists 3 visible items
+  "tests/fixtures/sample.pdf": "needs_review", // engine: Needs Review itself since omitly#1930 (3 visible values), and the scan lists the same 3
   "tests/fixtures/covered-text.pdf": "not_a_pass", // text under a box: blocking
   "tests/fixtures/invisible-text.pdf": "needs_review",
   "tests/fixtures/encrypted-aes256-survivor.pdf": "incomplete", // nothing could be read
@@ -108,10 +108,19 @@ test("native goldens: every real `check` reply is read, and every outcome is the
     const f = finds.get(e.pdf);
     assert.equal(pipelineOutcome(e.pdf, c, f, "native").outcome, OUTCOME[e.pdf], e.pdf);
   }
-  // Positive controls: the engine's Safe to Send is real (sample.pdf, which the scan beside it lowers; clean-text.pdf, which reaches a pass).
+  // omitly#1930: the engine lowers a would-be Safe to Send over visible sensitive-looking text itself. sample.pdf's real check is a non-blocking
+  // Needs Review, with the visible-text line in `review` (not `information`) and the verdict's own summary.
   const sample = native.check.find((e: any) => e.pdf === "tests/fixtures/sample.pdf").reply.check;
-  assert.equal(sample.verdict, "safe_to_send");
+  assert.equal(sample.verdict, "needs_review");
+  assert.equal(sample.blocking, false);
+  assert.equal(sample.result.state, "needs_review");
+  assert.equal(sample.result.blocking, false);
+  assert.equal(sample.result.summary, "Sensitive-looking text is visible in this file. Review it before sending.");
+  assert.ok(sample.result.review.some((i: any) => i.text.startsWith("Sensitive-looking text is visible on pages 1 and 2 (3 values)")), "the line is in review");
+  assert.ok(!sample.result.information.some((i: any) => i.text.startsWith("Sensitive-looking text is visible")), "and no longer in information");
+  // Positive control: the engine's Safe to Send is real, and clean-text.pdf reaches a pass through the whole pipeline.
   const clean = native.check.find((e: any) => e.pdf === "tests/fixtures/clean-text.pdf").reply.check;
+  assert.equal(clean.verdict, "safe_to_send");
   assert.equal(pipelineOutcome("tests/fixtures/clean-text.pdf", clean, finds.get("tests/fixtures/clean-text.pdf"), "native").outcome, "safe_to_send");
 });
 
@@ -178,6 +187,12 @@ test("wasm goldens: every real `scan`, `check` and `locate` reply is read, and g
     assert.equal(p.ok, true, `${e.pdf}: ${p.ok ? "" : p.reason}`);
     assert.equal(pipelineOutcome(e.pdf, e.reply, wasmAsFind(scans.get(e.pdf)), "wasm").outcome, OUTCOME[e.pdf], e.pdf);
   }
+  // The wasm check is the same Rust function: since omitly#1930 its sample.pdf reply is the same non-blocking Needs Review, and clean-text.pdf is a Safe to Send.
+  const wsample = wasm.check.find((e: any) => e.pdf === "tests/fixtures/sample.pdf").reply;
+  assert.equal(wsample.verdict, "needs_review");
+  assert.equal(wsample.result.state, "needs_review");
+  assert.ok(wsample.result.review.some((i: any) => i.text.startsWith("Sensitive-looking text is visible")), "wasm: the line is in review");
+  assert.equal(wasm.check.find((e: any) => e.pdf === "tests/fixtures/clean-text.pdf").reply.verdict, "safe_to_send");
   for (const e of wasm.locate) assert.equal(parseLocateReply({ ok: e.reply.ok, count: e.reply.count, regions: e.reply.leaks }).ok, true);
 });
 

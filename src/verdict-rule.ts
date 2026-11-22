@@ -203,6 +203,42 @@ export const SUMMARY = {
   not_a_pass: UNDER_MARK_SUMMARY,
 } as const;
 
+/** v0.2.5 (errata 1): the page count of a pass, singular or plural ("1 page", "14 pages"). */
+const pagesChecked = (n: number) => `${n} ${n === 1 ? "page" : "pages"} checked.`;
+
+/**
+ * v0.2.5 (errata 1): the SERVER'S OWN summary of a genuine pass, in place of the engine's. The engine's sentence ("Every mandatory check
+ * that applies to this file passed. 1 page checked. ...") holds the word "passed", which `safeText` rightly masks in any engine- or
+ * file-derived text, so it printed as "•". The pass summary is not engine text: it is this constant sentence plus ONE typed field, the
+ * page count, and no engine string is ever put into it. It is returned only when ALL of these hold; otherwise `null`, and the caller
+ * prints exactly what it printed before (the engine's summary through `engineLine`):
+ *  - the outcome the server ISSUED (outcome.ts `passOutcome`, then `reconcileVerdict`) is `safe_to_send`: the verdict's own word is
+ *    never enough, because a verdict can still say Safe to Send beside a lower outcome until it is reconciled;
+ *  - the verdict is a non-blocking Safe to Send whose result says the same, carries no reason code, and lists nothing under problems,
+ *    review, decisions or reasons, and something under checked;
+ *  - `pagesTotal` is a whole number from 1 to 1,000,000 and `pagesRead` equals it (every page was read).
+ * The "N of the M checks did not apply" tail of the engine's sentence is NOT rebuilt: its counts are not typed fields of the result.
+ */
+export function passSummary(v: VerdictLike | null | undefined, issuedOutcome: unknown): string | null {
+  if (issuedOutcome !== "safe_to_send") return null;
+  if (v === null || v === undefined || typeof v !== "object") return null; // fail closed on a missing or non-object verdict (same as the bundle's port)
+  if (v.verdict !== "safe_to_send" || v.blocking !== false) return null;
+  if (v.reason_code !== null && v.reason_code !== undefined) return null;
+  const r = v.result;
+  if (r === null || typeof r !== "object") return null;
+  if (r.state !== "safe_to_send" || r.blocking !== false) return null;
+  const empty = (a: unknown) => Array.isArray(a) && a.length === 0;
+  if (!empty(r.problems) || !empty(r.review) || !empty(r.decisions) || !empty(r.reasons)) return null;
+  if (!Array.isArray(r.checked) || r.checked.length === 0) return null;
+  const n = (r as { pagesTotal?: unknown }).pagesTotal;
+  const read = (r as { pagesRead?: unknown }).pagesRead;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 1_000_000 || read !== n) return null;
+  return `${PASS_SUMMARY_LEAD} ${pagesChecked(n)}`;
+}
+
+/** The constant part of the server's pass summary (contract v0.2.5). Its wording is the engine's own (check.rs `COPY.summary_safe`). */
+export const PASS_SUMMARY_LEAD = "Every mandatory check that applies to this file passed.";
+
 /**
  * Contract §7.1: when the issued outcome is not `safe_to_send` and the verdict still says so (a C2b, C5 or C6 non-pass leaves the
  * engine's own verdict at Safe to Send), set the state the outcome names: `needs_review` (non-blocking, the why lines appended to

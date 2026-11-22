@@ -31,7 +31,7 @@ const { z } = require("zod");
 const { allowedRoot, readConfinedInput } = require("./paths.js");
 const { CHECK_NOTICE, FIND_NOTICE } = require("./usage.js");
 const { createHash } = require("node:crypto");
-const { applyScanToVerdict, reconcileVerdict, safeText, textRegions, textOffPage, engineLine } = require("./verdict.js");
+const { applyScanToVerdict, reconcileVerdict, safeText, textRegions, textOffPage, engineLine, passSummary } = require("./verdict.js");
 const { parseScanReply, parseLocateReply, parseCheckVerdict, scanLegOf, checkLegOf, disclosureLabel, unusableReplyMessage, incompleteLine } = require("./replies.js");
 const { passOutcome, capped, isFailure, WHY, BENIGN_DISCLOSURES } = require("./outcome.js");
 
@@ -105,7 +105,17 @@ function verdictLabel(v) {
       : "Cannot Verify";
 }
 
-function verdictText(engineVerdict, facts, reconciled) {
+/** v0.2.5 (errata 1): a genuine pass (the ISSUED outcome is safe_to_send and the verdict satisfies the whole pass contract) prints the server's own
+ *  fixed sentence (`passSummary`); every other case prints the engine's summary through `engineLine`, as before. */
+function summaryText(v, r, issuedOutcome) {
+  if (issuedOutcome === "safe_to_send" && parseCheckVerdict(v).ok) {
+    const fixed = passSummary(v, issuedOutcome);
+    if (fixed !== null) return ` ${fixed}`;
+  }
+  return r.summary ? ` ${engineLine(r.summary)}` : "";
+}
+
+function verdictText(engineVerdict, facts, reconciled, issuedOutcome) {
   // omitly#1864: a verdict printed beside findings, or beside a scan that did not read the file, is
   // never Safe to Send: `reconciled` is the engine's verdict after the scan facts AND the issued outcome (contract §7.1).
   const v = reconciled || applyScanToVerdict(engineVerdict, facts);
@@ -119,7 +129,7 @@ function verdictText(engineVerdict, facts, reconciled) {
       : "";
   return (
     `Check verdict: ${label}.` +
-    (r.summary ? ` ${engineLine(r.summary)}` : "") +
+    summaryText(v, r, issuedOutcome) +
     ` (A verdict about this check, limited to what it covered: hidden, covered and recoverable ` +
     `content, and the sensitive-looking text the pattern scan lists. It is not a ` +
     `statement that the document is safe.)\n` +
@@ -212,7 +222,7 @@ function renderCheck(p, pdfPath) {
   return (
     issued.lead +
     `${CHECK_NOTICE}\n\n` +
-    `${headline}\n\n${verdictText(p.engineVerdict, p.facts, verdict)}\n${panel}\n` +
+    `${headline}\n\n${verdictText(p.engineVerdict, p.facts, verdict, issued.outcome)}\n${panel}\n` +
     (survivors.length ? `Survivors (under redaction marks): ${JSON.stringify(textRegions(survivors), null, 2)}\n\n` : "") +
     (offPage.length ? `Off-page findings: ${JSON.stringify(offPage.map((f) => textOffPage(f, sourceCategory)), null, 2)}\n\n` : "") +
     (regions.length ? `Regions:\n${JSON.stringify(textRegions(regions), null, 2)}\n\n` : "") +
