@@ -2549,6 +2549,7 @@ registerAppTool(
       "`scanComplete` is false when some page or stream could not be read; then `clean` " +
       "only means nothing was found in what WAS read (possibly nothing) and the text leads " +
       "with an INCOMPLETE SCAN warning. `clean` is a scan fact (the pattern scan listed nothing), not a verdict. " +
+      "(The engine's own `find` reply is stricter since omitly#2011: its `clean` is false whenever the scan is incomplete, for every cause. This tool's `clean` stays the scan fact and `scanComplete` carries completeness, so read `scanComplete` first.) " +
       "The result also carries `verdict`, the engine's presented-document check as 'needs_review' or 'cannot_verify' (or 'safe_to_send' only beside a pass), " +
       "which covers hidden, covered and recoverable content (text under boxes, metadata, layers, attachments, earlier versions, comments, alternate text). " +
       "`outcome` is the only verdict field. `safe_to_send` is given only when the engine's check passed, the scan read the whole file and found nothing, and the file's own seal or report played no part. " +

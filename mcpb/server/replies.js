@@ -147,13 +147,15 @@ function parseScanReply(res, opts = {}) {
   const listed = regions.value.length + survivors.value.length + res.off_page.length;
   if (res.count !== regions.value.length) return fail("count disagrees with the regions listed");
   if (res.total_findings !== listed) return fail("total_findings disagrees with the items listed");
-  if (res.clean !== (res.total_findings === 0)) return fail("clean disagrees with total_findings");
   const top = res.scan_complete;
   const inner = res.coverage.scan_complete;
   if (top !== undefined && typeof top !== "boolean") return fail("scan_complete is not a flag");
   if (inner !== undefined && typeof inner !== "boolean") return fail("coverage.scan_complete is not a flag");
   if (top !== undefined && inner !== undefined && top !== inner) return fail("scan_complete disagrees with coverage.scan_complete");
   const scanComplete = top !== undefined ? top : inner !== undefined ? inner : null;
+  // omitly#2011: see src/replies.ts. `clean: false` over nothing listed is consistent exactly when the scan was not complete.
+  if (res.clean === true && res.total_findings !== 0) return fail("clean disagrees with total_findings");
+  if (res.clean === false && res.total_findings === 0 && scanComplete === true) return fail("clean disagrees with total_findings");
   if (scanComplete === true && inner === undefined) {
     const unread = coverageProblem({ ...res.coverage, scan_complete: true });
     if (unread) return fail(unread);

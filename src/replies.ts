@@ -192,13 +192,19 @@ export function parseScanReply(res: unknown, opts: { narrowed?: boolean; engine?
   const listed = regions.value.length + survivors.value.length + (res.off_page as unknown[]).length;
   if (res.count !== regions.value.length) return fail("count disagrees with the regions listed");
   if (opts.narrowed ? res.total_findings < listed : res.total_findings !== listed) return fail("total_findings disagrees with the items listed");
-  if (res.clean !== (res.total_findings === 0)) return fail("clean disagrees with total_findings");
   const top = res.scan_complete;
   const inner = res.coverage.scan_complete;
   if (top !== undefined && typeof top !== "boolean") return fail("scan_complete is not a flag");
   if (inner !== undefined && typeof inner !== "boolean") return fail("coverage.scan_complete is not a flag");
   if (top !== undefined && inner !== undefined && top !== inner) return fail("scan_complete disagrees with coverage.scan_complete");
   const scanComplete = (top ?? inner ?? null) as boolean | null;
+  // omitly#2011: the engine's `clean` is false whenever the scan is incomplete (it used to be true beside
+  // `scan_complete: false`), so `clean: false` over nothing listed is consistent exactly when the scan was not
+  // complete. `clean: true` beside a finding is never consistent. An engine from before the change still says
+  // `clean: true` beside an incomplete scan with nothing listed, which stays accepted: the MCP's own `clean`
+  // (`total === 0`) does not read this field.
+  if (res.clean === true && res.total_findings !== 0) return fail("clean disagrees with total_findings");
+  if (res.clean === false && res.total_findings === 0 && scanComplete === true) return fail("clean disagrees with total_findings");
   // A top-level `scan_complete: true` over a coverage that does not say so is the same contradiction.
   if (scanComplete === true && inner === undefined) {
     const unread = coverageProblem({ ...res.coverage, scan_complete: true });

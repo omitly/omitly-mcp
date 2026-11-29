@@ -25,6 +25,7 @@ const BAD = [
   good({ total_findings: 1 }),
   good({ count: 1, regions: [region] }),
   good({ clean: false }),
+  good({ clean: true, count: 1, regions: [region], total_findings: 1, scan_complete: false }),
   good({ clean: false, count: 1, regions: [region], total_findings: 3 }),
   good({ clean: false, count: 2, regions: [region], total_findings: 1 }),
   good({ clean: false, count: 1, regions: [{ page: "0", kind: "email" }], total_findings: 1 }),
@@ -47,14 +48,17 @@ const BAD = [
   "x",
   { ok: false, error: "x" },
 ];
-const GOOD = [good(), good({ scan_complete: false }), good({ clean: false, count: 1, regions: [region], total_findings: 1 }), (() => { const g = good(); delete g.scan_complete; return g; })(), good({ coverage: { pages_total: 1, pages_scanned: 1, pages_failed: [], not_scanned: ["text drawn as raster images (needs OCR)"] } }), good({ scan_complete: false, coverage: { pages_total: 1, pages_scanned: 1, pages_failed: [], not_scanned: ["2 embedded content stream(s) that failed to parse or could not be fully decoded"], scan_complete: false } })];
+// omitly#2011: the engine's `clean` is false whenever the scan is incomplete, so `clean: false` over nothing listed is consistent exactly then;
+// an engine from before the change (`clean: true` beside `scan_complete: false`) is still read.
+const GOOD_2011 = [good({ clean: false, scan_complete: false }), good({ clean: false, scan_complete: false, coverage: { pages_failed: [0], not_scanned: [], pages_total: 1, pages_scanned: 0, scan_complete: false } }), good({ clean: true, scan_complete: false })];
+const GOOD = [...GOOD_2011, good(), good({ scan_complete: false }), good({ clean: false, count: 1, regions: [region], total_findings: 1 }), (() => { const g = good(); delete g.scan_complete; return g; })(), good({ coverage: { pages_total: 1, pages_scanned: 1, pages_failed: [], not_scanned: ["text drawn as raster images (needs OCR)"] } }), good({ scan_complete: false, coverage: { pages_total: 1, pages_scanned: 1, pages_failed: [], not_scanned: ["2 embedded content stream(s) that failed to parse or could not be fully decoded"], scan_complete: false } })];
 
 test("every defective scan reply is refused; every consistent one is read", () => {
   for (const r of BAD) assert.equal(parseScanReply(r).ok, false, JSON.stringify(r));
   for (const r of GOOD) assert.equal(parseScanReply(r).ok, true, JSON.stringify(r));
   assert.equal(parseScanReply(good()).value.scanComplete, true);
   assert.equal(parseScanReply(good({ scan_complete: false })).value.scanComplete, false);
-  assert.equal(parseScanReply(GOOD[3]).value.scanComplete, null, "not reported is not complete");
+  assert.equal(parseScanReply(GOOD[GOOD_2011.length + 3]).value.scanComplete, null, "not reported is not complete");
 });
 
 test("locate replies: the count is the list", () => {

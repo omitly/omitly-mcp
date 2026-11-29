@@ -217,8 +217,10 @@ always supply additional regions directly.
 OCR a scanned page. Both fail closed on an image-only page: `find` reports
 count 0 with `scanComplete: false`, and `redact` comes back `needs_review` /
 `review_required` with a review line saying the page content is an image only,
-so any text there was not read. `check_redaction` can still say `clean: true`
-for such a page, but always with `scanComplete: false` and text that leads with
+so any text there was not read. (The engine's `find` reply, `omitly-redact`, says
+`clean: false` whenever its scan is incomplete, for every cause.)
+`check_redaction` can still say `clean: true`, which is this server's own scan fact
+(the pattern scan listed nothing), for such a page, but always with `scanComplete: false` and text that leads with
 "INCOMPLETE SCAN", so it is never reported as a complete scan, and a
 production of scanned documents can only reach an affirmative verdict in the
 desktop app. Engine-side OCR is a later release, not scheduled — not in 5.3.
