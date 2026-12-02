@@ -374,6 +374,11 @@ const KIND_NOUN: Record<string, [string, string]> = {
   crn: ["Centrelink reference number", "Centrelink reference numbers"],
   ihi: ["healthcare identifier", "healthcare identifiers"],
   bsb: ["BSB number", "BSB numbers"],
+  nino: ["National Insurance number", "National Insurance numbers"],
+  nhs: ["NHS number", "NHS numbers"],
+  utr: ["Unique Taxpayer Reference", "Unique Taxpayer References"],
+  sortcode: ["sort code", "sort codes"],
+  account: ["bank account number", "bank account numbers"],
 };
 const OTHER_NOUN: [string, string] = ["other sensitive item", "other sensitive items"];
 

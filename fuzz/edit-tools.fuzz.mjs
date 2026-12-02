@@ -19,9 +19,8 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync, rmSyn
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
 import { PDFDocument, PDFName, PDFString, StandardFonts } from "pdf-lib";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -97,7 +96,7 @@ registerEditTools(server, { root, rootExplicit: true, timeoutMs: TIMEOUT });
 const [a, b] = InMemoryTransport.createLinkedPair();
 const client = new Client({ name: "fuzz-client", version: "0" });
 await Promise.all([server.connect(a), client.connect(b)]);
-const call = async (name, a) => client.callTool({ name, arguments: a }, undefined, { timeout: TIMEOUT + 15_000 });
+const call = async (name, a) => client.callTool({ name, arguments: a }, { timeout: TIMEOUT + 15_000 });
 
 const snapshot = () => readdirSync(root).filter((n) => n !== "good.pdf" && !n.startsWith("case"));
 let failures = 0;

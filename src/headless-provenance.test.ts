@@ -18,8 +18,7 @@ import { fileURLToPath } from "node:url";
 import * as path from "node:path";
 import { recordAnalysis, sha256OfFile } from "./desktop.js";
 import { reservedProvenance, reservedReasonRefusal } from "./index.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 const ENV_KEYS = ["OMITLY_ALLOWED_DIR", "OMITLY_REDACT_BIN", "OMITLY_PDF_BIN", "OMITLY_ENGINE_DIR", "OMITLY_STATE_DIR"] as const;
 let counter = 0;

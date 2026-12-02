@@ -15,7 +15,7 @@
  * stderr line and never stops the tools from registering.
  */
 import { readFileSync } from "node:fs";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 export const SKILL_PROMPT_NAME = "omitly-redaction";
@@ -36,7 +36,10 @@ export interface ParsedSkill {
  * for anything that does not look like a skill, so the caller can skip.
  */
 export function parseSkill(text: string): ParsedSkill | undefined {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
+  // One leading BOM (U+FEFF) is stripped first: an editor or bundler can add one, and the Skills path
+  // accepts one, so the prompt must too, or prompt-only clients lose the skill while Skills clients
+  // keep it (omitly#2049).
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text.replace(/^\uFEFF/, ""));
   if (!m) return undefined;
   const [, front, rest] = m;
   const lines = front.split(/\r?\n/);
@@ -57,9 +60,12 @@ export function parseSkill(text: string): ParsedSkill | undefined {
     if (key === "name") name = v;
     if (key === "description") description = v;
   }
-  // Drop HTML comments: they are maintainer notes (claims-lint suppressions
-  // citing internal issues), invisible in a rendered skill, and must not be
-  // sent to a customer's model as prompt text.
+  // Drop HTML comments: they are maintainer notes (claims-lint suppressions citing internal issues),
+  // invisible in a rendered skill, and must not be sent to a customer's model as prompt text. The
+  // prompt is the only path that strips them — Skills over MCP and the Claude Code plugin serve
+  // SKILL.md verbatim — so the file itself must hold no maintainer notes beyond the claims-lint
+  // marker, which the test "the shipped SKILL.md holds exactly one HTML comment, the claims-lint
+  // marker" in skills-ext.test.ts enforces (omitly#2050).
   const body = rest
     .replace(/^[ \t]*<!--[\s\S]*?-->[ \t]*\r?\n/gm, "")
     .replace(/<!--[\s\S]*?-->/g, "")
@@ -96,12 +102,12 @@ export function registerSkillPrompt(server: McpServer, url: URL = SKILL_URL): bo
     {
       title: "Check a PDF before it leaves the machine",
       description: skill.description,
-      argsSchema: {
+      argsSchema: z.object({
         pdfPath: z
           .string()
           .optional()
           .describe("Local path of the PDF to check (optional; you will be asked if omitted)"),
-      },
+      }),
     },
     ({ pdfPath }) => {
       const p = pdfPath?.trim();

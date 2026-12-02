@@ -6,7 +6,10 @@
  * All reads and writes are confined to one allowed root:
  *
  *   OMITLY_ALLOWED_DIR  — explicit root (recommended in the MCP config)
- *   otherwise           — the directory the server was started in
+ *   otherwise           — the directory the server was started in, but never when that is the
+ *                         home folder or the filesystem root: every path tool then refuses
+ *                         (`mustRefuseForRoot`, omitly#2055). An explicit value is honoured even if it
+ *                         is home. An unsubstituted `${...}` template counts as unset.
  *
  * Checks resolve symlinks (realpath) before comparing, so a link inside the
  * root that points outside it is rejected; an output path that IS a symlink is
@@ -17,7 +20,9 @@
  * local user (they own the machine; see docs/THREAT-MODEL.md).
  */
 import { lstatSync, realpathSync, statSync, type Stats } from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
+import { messageFor } from "./pdf-edit/refusals.js";
 
 /** Is there a directory ENTRY at `p`? Deliberately `lstat`, not `existsSync`:
  *  `existsSync` follows symlinks, so a DANGLING link (a name that is very much
@@ -34,10 +39,50 @@ function isSymlink(p: string): boolean {
   return lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 }
 
+/**
+ * OMITLY_ALLOWED_DIR as the operator meant it, or undefined when no folder was configured.
+ *
+ *  - Empty or whitespace-only: unset.
+ *  - A value that is, as a whole, one unsubstituted `${...}` template: unset. A host that does not support
+ *    the plugin's `userConfig` passes `${user_config.allowed_dir}` through literally; treating it as a
+ *    folder name would crash the server at startup, and treating it as "explicit" would switch the
+ *    home/root guard off. A path that merely CONTAINS `${` (`/srv/${archive}/pdfs`) is a real value:
+ *    it stays explicit and, if it does not exist, fails at startup as any missing folder does.
+ *  - A leading `~` or `~/` is expanded to the home folder. Nothing else is: no `$VAR`, no `~user`. If the
+ *    home folder cannot be determined (`homedir` throws, or returns an empty or relative path) the value is
+ *    unset, never "explicit": joining an empty home would yield `.`, an explicit root of the working
+ *    directory that switches the home/root guard off.
+ */
+export function configuredAllowedDir(
+  env: NodeJS.ProcessEnv = process.env,
+  homedir: () => string = os.homedir,
+): string | undefined {
+  const raw = env.OMITLY_ALLOWED_DIR?.trim();
+  if (!raw || WHOLE_TEMPLATE.test(raw)) return undefined;
+  if (raw === "~" || raw.startsWith("~/") || raw.startsWith("~\\")) {
+    let home: string;
+    try {
+      home = homedir();
+    } catch {
+      return undefined;
+    }
+    if (typeof home !== "string" || home === "" || !path.isAbsolute(home)) return undefined;
+    return path.join(home, raw.slice(1));
+  }
+  return raw;
+}
+
+/** The whole (trimmed) value is exactly one `${...}` placeholder. */
+const WHOLE_TEMPLATE = /^\$\{[^}]*\}$/;
+
+/** Did the operator choose the folder (see `configuredAllowedDir`)? Design 4.4: only then is the home folder allowed as the root. */
+export function allowedDirIsExplicit(env: NodeJS.ProcessEnv = process.env): boolean {
+  return configuredAllowedDir(env) !== undefined;
+}
+
 /** The confinement root, resolved once at startup. */
 export function allowedRoot(): string {
-  const configured = process.env.OMITLY_ALLOWED_DIR?.trim();
-  const root = configured || process.cwd();
+  const root = configuredAllowedDir() || process.cwd();
   try {
     return realpathSync(root);
   } catch {
@@ -47,6 +92,76 @@ export function allowedRoot(): string {
     );
   }
 }
+
+/**
+ * The default-root rule (design 4.4), shared by every tool that takes a model-supplied path. When
+ * OMITLY_ALLOWED_DIR is unset (or empty after trimming) the root is the working directory; if that is the
+ * filesystem root or the user's home, the tools refuse rather than be handed everything. Claude Desktop
+ * starts a plugin's server with exactly such a working directory.
+ * `home` must already be a real path. `platform` is an argument so the comparison is unit-tested for
+ * win32, darwin and linux.
+ */
+export function rootNeedsExplicitDir(
+  root: string,
+  explicit: boolean,
+  home: string | undefined,
+  platform: string = process.platform,
+  sameDir: (a: string, b: string) => boolean = statSameDir,
+): boolean {
+  if (explicit) return false;
+  // `home` is undefined when it cannot be determined (no HOME and no passwd entry): then only the
+  // filesystem-root check applies.
+  const pathLib = platform === "win32" ? path.win32 : path.posix;
+  return sameDir(root, pathLib.parse(root).root) || (home !== undefined && sameDir(root, home));
+}
+
+/**
+ * Are `a` and `b` the same FOLDER? By file identity (device and inode, as bigints, which also works on
+ * Windows), not by name: a name comparison is wrong in both directions (`A` and `a` are two folders on a
+ * case-sensitive APFS volume, one folder on the default). Only if either path cannot be stat'ed does it fall
+ * back to comparing names, folded where the platform's default filesystem ignores case.
+ */
+export function statSameDir(a: string, b: string, platform: string = process.platform): boolean {
+  try {
+    const x = statSync(a, { bigint: true });
+    const y = statSync(b, { bigint: true });
+    if (x.ino !== 0n || y.ino !== 0n) return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    /* fall through to names */
+  }
+  return foldedSameDir(platform)(a, b);
+}
+
+/** Name comparison: resolved, no trailing separator, case-folded on Windows and macOS (the default filesystems), exact on Linux. */
+export function foldedSameDir(platform: string): (a: string, b: string) => boolean {
+  const fold = (p: string) => {
+    const resolved = platform === "win32" ? path.win32.resolve(p) : path.posix.resolve(p);
+    return platform === "win32" || platform === "darwin" ? resolved.toLowerCase() : resolved;
+  };
+  return (a, b) => fold(a) === fold(b);
+}
+
+/**
+ * Must a path tool refuse because no folder was chosen and the default root is the home folder or the
+ * filesystem root? Evaluated per call, before any model-supplied path is looked at. Fails closed: if the
+ * home folder cannot be resolved the filesystem-root check still applies.
+ */
+export function mustRefuseForRoot(root: string, explicit: boolean): boolean {
+  // An explicit root never needs the home folder, so do not even ask for it.
+  let home: string | undefined;
+  if (!explicit) {
+    try {
+      home = os.homedir();
+      home = realpathSync(home);
+    } catch {
+      /* homedir() throws with no HOME and no passwd entry; an unresolvable path is kept as is */
+    }
+  }
+  return rootNeedsExplicitDir(root, explicit, home);
+}
+
+/** The one refusal text for "no folder chosen" (also the page tools' `allowed_dir_needed`). */
+export const ALLOWED_DIR_NEEDED_TEXT: string = messageFor("allowed_dir_needed");
 
 function within(root: string, target: string): boolean {
   const rel = path.relative(root, target);

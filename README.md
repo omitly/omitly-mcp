@@ -110,15 +110,20 @@ server offers the same instructions as the `omitly-redaction` prompt, with an
 optional `pdfPath` argument. Pick it from your client's prompt menu. The
 prompt is read from the shipped `skill/SKILL.md`, so the two never differ.
 
+A client that supports MCP Skills (SEP-2640) is served the same file as a
+skill, at `skill://omitly-redaction/SKILL.md`. A client that does not support
+Skills still gets the `omitly-redaction` prompt. Both are read from the
+shipped `skill/SKILL.md`.
+
 ## Tools
 
 | Tool | What it does |
 |------|--------------|
-| `find_sensitive_regions` | Scans a PDF on-device and returns PII candidates — email/SSN/phone/card plus Australian identifiers (TFN, ABN, ACN, Medicare, Centrelink CRN, IHI, BSB; check-digit validated where a published algorithm exists) — with page + exact coordinates, so the agent selects by entity and never guesses geometry. Best-effort pattern matching, not a compliance assessment. Optional `regions` (`generic`/`us`/`au`) narrows the listed kinds. Also returns an opaque `analysisId` naming this scan (see "Accept-in-app"). Free tier (wasm) results carry a one-sentence notice that nothing is removed, and have no usage limit (see "Licensing"). |
+| `find_sensitive_regions` | Scans a PDF on-device and returns PII candidates — email/SSN/phone/card plus Australian identifiers (TFN, ABN, ACN, Medicare, Centrelink CRN, IHI, BSB; check-digit validated where a published algorithm exists) and UK identifiers (National Insurance number, format-checked not checksummed; NHS/CHI/H&C number, check-digit validated; Unique Taxpayer Reference and sort code, found only when labelled) and bank account numbers (any region, found only after a printed account/acct/a-c label and 6 to 10 digits, no check digit) — with page + exact coordinates, so the agent selects by entity and never guesses geometry. Best-effort pattern matching, not a compliance assessment. Optional `regions` (`generic`/`us`/`au`/`uk`) narrows the listed kinds. Also returns an opaque `analysisId` naming this scan (see "Accept-in-app"). Free tier (wasm) results carry a one-sentence notice that nothing is removed, and have no usage limit (see "Licensing"). |
 | `locate_text` | Resolves literal strings the model supplies (names, addresses — anything regex can't catch) to their page + coordinates. The model does the recognition; the engine does the geometry. Also returns an `analysisId`, as `find_sensitive_regions` does. |
 | `check_redaction` | Audits an ALREADY-redacted PDF and reports whether sensitive text still survives underneath the redaction marks, in prior incremental-update revisions, metadata, AcroForm fields, or attachments — the "did my black boxes actually remove the data?" check, with a coverage report scoping what was inspected. It also returns `verdict` — `safe_to_send`, `needs_review` (with `blocking` for a problem found) or `cannot_verify` — from the same presented-document check the desktop app's "Check any PDF" runs (native `omitly-redact check` or the bundled wasm `check`, one Rust function), with the fixed-copy result sections (what was checked, problems, review, what could not be checked). The full audit v2 report behind the verdict is not returned by this tool; it is available from the engine's `check` command. A verdict is about the check and what it covered (hidden, covered and recoverable content), never a statement that the document is safe. Free tier (wasm) results carry a one-sentence notice that nothing is removed, and have no usage limit (see "Licensing"). |
 | `extract_pdf_text` | Extracts a PDF's full text, page by page, PII-MASKED BY DEFAULT so raw sensitive values never flood the model's context window. Each page's `spans` report the CHAR offset (not byte offset) and kind of every masked value, so an agent can still reason about position without seeing the raw value. `masked: false` is a documented, explicit opt-in to raw text. Free, no licence, works out of the box on the bundled wasm engine — a native engine is preferred when available (also enables the `regions` filter; wasm ignores it and scans every pattern). Never renders pages to images. |
-| `redact_by_entity` | One-shot: find + filter by kind (`email`/`ssn`/`phone`/`card`/`tfn`/`abn`/`acn`/`medicare`/`crn`/`ihi`/`bsb`) and/or `regions` + redact + verify. The "just scrub the obvious PII" shortcut. |
+| `redact_by_entity` | One-shot: find + filter by kind (`email`/`ssn`/`phone`/`card`/`tfn`/`abn`/`acn`/`medicare`/`crn`/`ihi`/`bsb`/`nino`/`nhs`/`utr`/`sortcode`/`account`) and/or `regions` + redact + verify. The "just scrub the obvious PII" shortcut. |
 | `redact_pdf` | Removes the underlying data from given regions of a PDF, checks the file for copies of the removed text that editing software leaves behind, writes the redacted file, and returns the audit log. With the desktop app running and accept-in-app on it queues instead, and then needs the `analysisId` of the scan the regions came from. A region's `reason` is your own audit label (for example `PII: SSN`); `AI_PROPOSAL`, `MANUAL` and `OCR_CORRECTED` (before any `\|` or `=>`, in any case) are reserved for what a person decided in the Omitly desktop app, and a request that uses one is refused whole, with nothing written (omitly#1890). |
 | `verify_redaction` | Re-scans an already-redacted PDF and returns the verification verdict — the redaction-completeness check. |
 | `verify_seal` | Cryptographically checks a PDF's embedded Omitly audit report and whole-file tamper-evidence seal (seal v1: Ed25519; seal v2, from Omitly 4.0: ML-DSA-87 with ECDSA P-384) — the tamper-evidence check, distinct from `verify_redaction`. **Integrity, not identity:** the signing key rides inside the file (per-install from the desktop app, or one-time for a single output from the engine), so a valid seal means "unchanged since sealed by the holder of this key", never "produced by Omitly" — compare `sealFingerprint` out-of-band for origin. Requires a native engine; no wasm fallback exists. |
@@ -145,7 +150,7 @@ environment; on Windows the system adds a few variables such as `PATH` and `Syst
 sanitise a document: pages you leave out are not copied, but document metadata, bookmark titles and anything a kept
 page shares with a left-out page can remain. Digital signatures are removed from the output (it is a new, unsigned
 document). The four tools that write refuse encrypted PDFs and dynamic XFA forms; `pdf_info` answers for an encrypted PDF (`encrypted: true`). When `OMITLY_ALLOWED_DIR` is not set and the working
-directory is your home folder or the filesystem root, these tools refuse and ask you to set it.
+directory is your home folder or the filesystem root, these tools refuse and ask you to set it; so does every other tool that takes a file path (omitly#2055).
 
 ### Accept-in-app (omitly#1643)
 
@@ -234,8 +239,9 @@ uploaded" describes the file, not the results. The detection tools
 value, and redaction is driven by page + coordinates. `extract_pdf_text` masks
 recognised values by default, but `masked: false` is an explicit opt-in under
 which raw text appears verbatim in the result and in the model's context.
-Masking covers only the recognised pattern kinds (email, SSN, phone, card and
-the Australian identifiers): a name, an address or a clause the detector does
+Masking covers only the recognised pattern kinds (email, SSN, phone, card, the
+Australian identifiers, the UK identifiers and labelled bank account
+numbers): a name, an address or a clause the detector does
 not know is returned as ordinary text. `locate_text` hits also carry a
 masked preview, but that mask hides all but the last four letters or digits of
 whatever text matched, so short or distinctive strings stay partly legible.
@@ -359,7 +365,11 @@ Every path in a tool call comes from the model, so the server confines all
 reads and writes to one allowed directory:
 
 - **`OMITLY_ALLOWED_DIR`** — set it in the MCP config (recommended). Without
-  it, the directory the server was started in is used.
+  it, the directory the server was started in is used, except that when that is
+  your home folder or the filesystem root every tool that takes a file path
+  refuses until you set it. A leading `~` is expanded; a value that is only an
+  unsubstituted `${...}` placeholder counts as unset. An explicit value is honoured even if it
+  is your home folder.
 - Symlinks are resolved before the check, so a link inside the root pointing
   outside it is refused.
 - Outputs **never overwrite an existing file** (or its `.audit.json` sidecar);

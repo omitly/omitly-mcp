@@ -71,8 +71,8 @@ test("the real bundle server: a clean file's Safe to Send headline carries the f
   let client;
   try {
     const { PDFDocument, StandardFonts } = require("pdf-lib");
-    const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-    const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+    const { Client } = require("@modelcontextprotocol/client");
+    const { StdioClientTransport } = require("@modelcontextprotocol/client/stdio");
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "omitly-mcpb-1949-")));
     const clean = await PDFDocument.create();
     const cf = await clean.embedFont(StandardFonts.Helvetica);

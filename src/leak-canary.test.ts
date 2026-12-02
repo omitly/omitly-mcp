@@ -90,8 +90,8 @@ const {
   createPdfOutputSchema,
   checkRedactionOutputSchema,
 } = await import("./index.js");
-const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+const { Client } = await import("@modelcontextprotocol/client");
+const { InMemoryTransport } = await import("@modelcontextprotocol/server");
 
 async function withClient<T>(fn: (client: InstanceType<typeof Client>) => Promise<T>): Promise<T> {
   const server = createServer();

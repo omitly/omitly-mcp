@@ -7,8 +7,7 @@ import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, realpat
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); // dist/testing
 export const PKG = path.join(HERE, "..", "..");

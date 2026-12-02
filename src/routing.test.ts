@@ -50,8 +50,7 @@ import {
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROUTING_STUB = path.join(HERE, "..", "src", "testing", "routing-stub.mjs");
@@ -154,7 +153,7 @@ function wasmOnlyEnv(root: string) {
 }
 
 async function withClient<T>(
-  createServer: () => import("@modelcontextprotocol/sdk/server/mcp.js").McpServer,
+  createServer: () => import("@modelcontextprotocol/server").McpServer,
   fn: (client: InstanceType<typeof Client>) => Promise<T>,
 ): Promise<T> {
   const server = createServer();

@@ -17,7 +17,7 @@
  * The worst a call can do is write a NEW `.pdf` inside the allowed root, outside
  * hidden folders and `.git`, within the size limits.
  */
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
@@ -40,7 +40,17 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PDFDocument } from "pdf-lib";
 import { z } from "zod";
-import { allowedRoot, confineDir, confineInput, confineOutput } from "./paths.js";
+import {
+  allowedDirIsExplicit,
+  allowedRoot,
+  confineDir,
+  confineInput,
+  confineOutput,
+  foldedSameDir,
+  mustRefuseForRoot,
+  rootNeedsExplicitDir,
+  statSameDir,
+} from "./paths.js";
 import { FONT_RENAME_WARNING, LAYERS_WARNING, RENAME_WARNING, SIGNATURE_WARNING } from "./pdf-edit/docFacts.js";
 import {
   expandPageSpec,
@@ -98,52 +108,8 @@ export interface EditToolsOptions {
 // Pure rules (unit-tested)
 // ---------------------------------------------------------------------------
 
-/**
- * The default-root rule (design 4.4). When OMITLY_ALLOWED_DIR is unset (or empty
- * after trimming) the root is the working directory; if that is the filesystem
- * root or the user's home, the five tools refuse rather than be handed everything.
- * `home` must already be a real path. `platform` is an argument so the comparison is unit-tested for
- * win32, darwin and linux.
- */
-export function rootNeedsExplicitDir(
-  root: string,
-  explicit: boolean,
-  home: string | undefined,
-  platform: string = process.platform,
-  sameDir: (a: string, b: string) => boolean = statSameDir,
-): boolean {
-  if (explicit) return false;
-  // `home` is undefined when it cannot be determined (no HOME and no passwd entry): then only the
-  // filesystem-root check applies.
-  const pathLib = platform === "win32" ? path.win32 : path.posix;
-  return sameDir(root, pathLib.parse(root).root) || (home !== undefined && sameDir(root, home));
-}
-
-/**
- * Are `a` and `b` the same FOLDER? By file identity (device and inode, as bigints, which also works on
- * Windows), not by name: a name comparison is wrong in both directions (`A` and `a` are two folders on a
- * case-sensitive APFS volume, one folder on the default). Only if either path cannot be stat'ed does it fall
- * back to comparing names, folded where the platform's default filesystem ignores case.
- */
-export function statSameDir(a: string, b: string, platform: string = process.platform): boolean {
-  try {
-    const x = statSync(a, { bigint: true });
-    const y = statSync(b, { bigint: true });
-    if (x.ino !== 0n || y.ino !== 0n) return x.dev === y.dev && x.ino === y.ino;
-  } catch {
-    /* fall through to names */
-  }
-  return foldedSameDir(platform)(a, b);
-}
-
-/** Name comparison: resolved, no trailing separator, case-folded on Windows and macOS (the default filesystems), exact on Linux. */
-export function foldedSameDir(platform: string): (a: string, b: string) => boolean {
-  const fold = (p: string) => {
-    const resolved = platform === "win32" ? path.win32.resolve(p) : path.posix.resolve(p);
-    return platform === "win32" || platform === "darwin" ? resolved.toLowerCase() : resolved;
-  };
-  return (a, b) => fold(a) === fold(b);
-}
+// The default-root rule (design 4.4) lives in paths.ts, shared with the other tools; re-exported for its tests.
+export { foldedSameDir, rootNeedsExplicitDir, statSameDir };
 
 /**
  * The child's environment. We pass an EMPTY one on every platform (filtering by name misses Windows'
@@ -761,7 +727,7 @@ function refusalResult(e: unknown) {
 
 export function registerEditTools(server: McpServer, options: EditToolsOptions = {}): void {
   const root = options.root ?? allowedRoot();
-  const rootExplicit = options.rootExplicit ?? Boolean(process.env.OMITLY_ALLOWED_DIR?.trim());
+  const rootExplicit = options.rootExplicit ?? allowedDirIsExplicit();
   const caps = { ...DEFAULT_CAPS, ...options.caps };
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const runner = new EditRunner({
@@ -774,17 +740,7 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
   });
 
   function guardRoot(): void {
-    // An explicit root never needs the home folder, so do not even ask for it.
-    let home: string | undefined;
-    if (!rootExplicit) {
-      try {
-        home = os.homedir();
-        home = realpathSync(home);
-      } catch {
-        /* homedir() throws with no HOME and no passwd entry; an unresolvable path is kept as is */
-      }
-    }
-    if (rootNeedsExplicitDir(root, rootExplicit, home)) throw new EditRefusal("allowed_dir_needed");
+    if (mustRefuseForRoot(root, rootExplicit)) throw new EditRefusal("allowed_dir_needed");
   }
 
   /** confineInput, then stat on the CONFINED path only. */
@@ -821,17 +777,17 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
         "flags only, never text or field values. Works on encrypted files (reports encrypted: true). " +
         PAGE_RULE +
         'Example: {"pdfPath":"invoice.pdf"}. Nothing is uploaded.',
-      inputSchema: { pdfPath: z.string().describe("path to the PDF, inside the allowed folder") },
+      inputSchema: z.object({ pdfPath: z.string().describe("path to the PDF, inside the allowed folder") }),
       outputSchema: pdfInfoOutputSchema,
       annotations: annotations("PDF info", true, true),
     },
-    async ({ pdfPath }, extra) => {
+    async ({ pdfPath }, ctx) => {
       try {
         guardRoot();
         const input = confineInputFile(pdfPath);
         const r = await runner.run(
           { op: "info", inputs: [input.real], outDir: path.dirname(input.real), finals: [], params: {}, caps: { perFileBytes: caps.perFileBytes, totalBytes: caps.perFileBytes } },
-          extra?.signal,
+          ctx?.mcpReq.signal,
         );
         const info = checkedOut(pdfInfoOutputSchema, r.meta.info);
         return {
@@ -857,14 +813,14 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
         "Digital signatures are removed (the output is a new, unsigned document). " +
         'Example: {"inputs":["a.pdf","b.pdf"],"outputPath":"merged.pdf"}. ' +
         NOT_REDACTION_MERGE,
-      inputSchema: {
+      inputSchema: z.object({
         inputs: z.array(z.string()).min(2).max(50).describe("PDFs to join, in order"),
         outputPath: z.string().describe("new .pdf to create; must not exist"),
-      },
+      }),
       outputSchema: mergeOutputSchema,
       annotations: annotations("Merge PDFs", false),
     },
-    async ({ inputs, outputPath }, extra) => {
+    async ({ inputs, outputPath }, ctx) => {
       try {
         guardRoot();
         let total = 0;
@@ -877,7 +833,7 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
         const final = confineNewPdf(outputPath);
         const r = await runner.run(
           { op: "merge", inputs: reals, outDir: path.dirname(final), finals: [final], params: {}, caps: { perFileBytes: caps.perFileBytes, totalBytes: caps.totalBytes } },
-          extra?.signal,
+          ctx?.mcpReq.signal,
         );
         const meta = checkedOut(z.object({ pageCount: z.number().int(), pageCounts: z.array(z.number().int()).length(inputs.length) }), r.meta);
         const structuredContent = checkedOut(mergeOutputSchema, {
@@ -912,15 +868,15 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
         "are removed. A dynamic XFA form or an encrypted PDF is refused. " +
         'Example: {"pdfPath":"report.pdf","pages":[1,"3-5"],"outputPath":"report-part.pdf"}. ' +
         NOT_REDACTION,
-      inputSchema: {
+      inputSchema: z.object({
         pdfPath: z.string().describe("path to the PDF, inside the allowed folder"),
         pages: z.array(pageItem).min(1).max(1000).describe("pages to keep, 1-based, in output order"),
         outputPath: z.string().describe("new .pdf to create; must not exist"),
-      },
+      }),
       outputSchema: extractOutputSchema,
       annotations: annotations("Extract pages", false),
     },
-    async ({ pdfPath, pages, outputPath }, extra) => {
+    async ({ pdfPath, pages, outputPath }, ctx) => {
       try {
         guardRoot();
         const spec = expandPageSpec(pages);
@@ -929,7 +885,7 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
         const r = await runner
           .run(
             { op: "extract", inputs: [input.real], outDir: path.dirname(final), finals: [final], params: { pages: spec.pages.map((p) => p - 1) }, caps: { perFileBytes: caps.perFileBytes, totalBytes: caps.perFileBytes } },
-            extra?.signal,
+            ctx?.mcpReq.signal,
           )
           .catch((e) => {
             throw withItem(e, spec.pages, spec.itemOf.map((i) => pages[i]));
@@ -968,16 +924,16 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
         "Layers and static XFA are dropped (listed in `lost`); digital signatures are removed. " +
         'Example: {"pdfPath":"book.pdf","ranges":[["1-10"],["11-20"]],"outputDir":"parts","prefix":"book"}. ' +
         NOT_REDACTION,
-      inputSchema: {
+      inputSchema: z.object({
         pdfPath: z.string().describe("path to the PDF, inside the allowed folder"),
         ranges: z.array(z.array(pageItem).min(1).max(1000)).min(1).max(MAX_SPLIT_RANGES).describe("one page spec per output file"),
         outputDir: z.string().describe("existing folder inside the allowed folder (the allowed folder itself is fine)"),
         prefix: z.string().regex(SPLIT_PREFIX).describe("file name prefix: letters, digits, . _ -, up to 64"),
-      },
+      }),
       outputSchema: splitOutputSchema,
       annotations: annotations("Split PDF", false),
     },
-    async ({ pdfPath, ranges, outputDir, prefix }, extra) => {
+    async ({ pdfPath, ranges, outputDir, prefix }, ctx) => {
       try {
         guardRoot();
         // Syntax, duplicates, the 10,000-page total, contiguity and names: before any I/O on the file.
@@ -1001,7 +957,7 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
         const r = await runner
           .run(
             { op: "split", inputs: [input.real], outDir: dir, finals, params: { ranges: expanded.map((e) => e.pages.map((p) => p - 1)) }, caps: { perFileBytes: caps.perFileBytes, totalBytes: caps.splitTotalBytes } },
-            extra?.signal,
+            ctx?.mcpReq.signal,
           )
           .catch((e) => {
             throw withItem(
@@ -1059,15 +1015,15 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
         "(listed in `lost`); digital signatures are removed. `layout` in the result says where each output page came from. " +
         'Example: {"pdfPath":"deck.pdf","pages":[{"source":2},{"source":1,"rotate":90},{"blank":true}],"outputPath":"deck-edited.pdf"}. ' +
         NOT_REDACTION,
-      inputSchema: {
+      inputSchema: z.object({
         pdfPath: z.string().describe("path to the PDF, inside the allowed folder"),
         pages: z.array(z.union([sourceEntry, blankEntry])).min(1).max(MAX_EXPANDED_PAGES).describe("the final page list"),
         outputPath: z.string().describe("new .pdf to create; must not exist"),
-      },
+      }),
       outputSchema: editPagesOutputSchema,
       annotations: annotations("Edit pages", false),
     },
-    async ({ pdfPath, pages, outputPath }, extra) => {
+    async ({ pdfPath, pages, outputPath }, ctx) => {
       try {
         guardRoot();
         const seen = new Set<number>();
@@ -1086,7 +1042,7 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
         );
         const r = await runner.run(
           { op: "compose", inputs: [input.real], outDir: path.dirname(final), finals: [final], params: { layout }, caps: { perFileBytes: caps.perFileBytes, totalBytes: caps.perFileBytes } },
-          extra?.signal,
+          ctx?.mcpReq.signal,
         );
         const meta = checkedOut(z.object({ pageCount: z.number().int(), layout: editPagesOutputSchema.shape.layout }), r.meta);
         const structuredContent = checkedOut(editPagesOutputSchema, {

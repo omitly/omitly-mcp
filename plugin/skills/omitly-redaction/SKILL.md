@@ -96,7 +96,7 @@ check.
   means the check could not run.
 - **"What sensitive data is in here?" (review before acting)** →
   `find_sensitive_regions`. Candidates by kind with page + coordinates + masked
-  preview. `regions` (`generic`/`us`/`au`) narrows the kinds only with a native
+  preview. `regions` (`generic`/`us`/`au`/`uk`) narrows the kinds only with a native
   engine; on the free engine every kind is scanned and a `note` says so.
 - **"Is this specific string still in the file?"** (a name, an account number
   the patterns won't catch) → `locate_text` with the literal string the user

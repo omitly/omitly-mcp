@@ -25,8 +25,9 @@
 
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
-const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
-const { StdioServerTransport } = require("@modelcontextprotocol/sdk/server/stdio.js");
+// MCP TypeScript SDK v2 (omitly#2038). Both packages ship a CommonJS build, so `require` still works; v2 needs node >=20.
+const { McpServer } = require("@modelcontextprotocol/server");
+const { serveStdio } = require("@modelcontextprotocol/server/stdio");
 const { z } = require("zod");
 const { allowedRoot, readConfinedInput } = require("./paths.js");
 const { CHECK_NOTICE, FIND_NOTICE } = require("./usage.js");
@@ -230,158 +231,180 @@ function renderCheck(p, pdfPath) {
   );
 }
 
-const server = new McpServer({ name: "omitly-leak-check", version: VERSION });
+/** One server per connection: `serveStdio` calls this once for the connection it serves (and once for a discarded
+ *  `server/discover` probe), so the four tools are registered on each instance it builds. */
+function buildServer() {
+  const server = new McpServer({ name: "omitly-leak-check", version: VERSION });
 
-server.tool(
-  "find_sensitive_regions",
-  "Scan a PDF on-device and return candidate regions that look like PII — " +
-    "emails, US SSNs, phone numbers, card numbers, and Australian identifiers " +
-    "(TFN, ABN, ACN, Medicare, Centrelink CRN, IHI, BSB) — each with the page " +
-    "and coordinates (in PDF points). Diagnosis only: this tool never redacts " +
-    "anything. Candidates are best-effort pattern matches for review — not a " +
-    "completeness guarantee and not a compliance assessment. The file is never " +
-    "uploaded — detection runs locally. Each candidate carries a MASKED preview " +
-    "(e.g. '•••-••-6789'), never the raw value. Free tier: results are " +
-    "results carry a short notice that the scan removes nothing; there is no usage limit.",
-  {
-    pdfPath: z.string().describe("absolute path to the PDF to scan"),
-  },
-  { title: "Find sensitive regions", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  async ({ pdfPath }) => {
-    try {
-      const bytes = readConfinedInput(pdfPath, ROOT);
-      const res = runWasmScan(bytes);
-      if (!res.ok) {
-        return { content: [{ type: "text", text: `Scan failed: ${safeText(res.error || "unknown error")}` }], isError: true };
+  server.registerTool(
+    "find_sensitive_regions",
+    {
+      description:
+        "Scan a PDF on-device and return candidate regions that look like PII — " +
+        "emails, US SSNs, phone numbers, card numbers, and Australian identifiers " +
+        "(TFN, ABN, ACN, Medicare, Centrelink CRN, IHI, BSB), and UK identifiers " +
+        "(National Insurance number, NHS number, Unique Taxpayer Reference, sort code), and labelled bank " +
+        "account numbers — each with the page " +
+        "and coordinates (in PDF points). Diagnosis only: this tool never redacts " +
+        "anything. Candidates are best-effort pattern matches for review — not a " +
+        "completeness guarantee and not a compliance assessment. The file is never " +
+        "uploaded — detection runs locally. Each candidate carries a MASKED preview " +
+        "(e.g. '•••-••-6789'), never the raw value. Free tier: results are " +
+        "results carry a short notice that the scan removes nothing; there is no usage limit.",
+      inputSchema: z.object({
+        pdfPath: z.string().describe("absolute path to the PDF to scan"),
+      }),
+      annotations: { title: "Find sensitive regions", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ pdfPath }) => {
+      try {
+        const bytes = readConfinedInput(pdfPath, ROOT);
+        const res = runWasmScan(bytes);
+        if (!res.ok) {
+          return { content: [{ type: "text", text: `Scan failed: ${safeText(res.error || "unknown error")}` }], isError: true };
+        }
+        const parsed = parseScanReply(res, { engine: "wasm" });
+        if (!parsed.ok) {
+          return { content: [{ type: "text", text: `Scan failed: ${unusableReplyMessage("scan", parsed.reason)}` }], isError: true };
+        }
+        const found = parsed.value.regions;
+        const leg = scanLegOf(parsed.value, "wasm");
+        const complete = leg.topComplete === true && leg.covComplete === true;
+        // Contract §3.2: capped scan facts, and ALWAYS at most `incomplete` (W12): a pattern scan is not a check of the document.
+        const caps = [];
+        if (leg.survivors > 0) caps.push({ at: "not_a_pass", why: WHY.W2(leg.survivors) });
+        if (leg.total > 0) caps.push({ at: "needs_review", why: WHY.W1(leg.total) });
+        if (!complete) caps.push({ at: "incomplete", why: WHY.W3 });
+        if (leg.notScanned.some((l) => !BENIGN_DISCLOSURES.includes(l)) || leg.pagesFailed > 0 || leg.embeddedStreamsFailed > 0 || leg.flagsSet) caps.push({ at: "incomplete", why: WHY.W5 });
+        caps.push({ at: "incomplete", why: WHY.W12 });
+        const issued = capped(null, caps);
+        const summary =
+          issued.lead +
+          incompleteLine(parsed.value.scanComplete) +
+          `${FIND_NOTICE}\n\n` +
+          `Found ${found.length} candidate region(s). Diagnosis only — this free ` +
+          `tool does not redact. Omitly can remove what was found if the user asks.\n\n` +
+          JSON.stringify(textRegions(found), null, 2);
+        return { content: [{ type: "text", text: summary }], structuredContent: { outcome: issued.outcome }, isError: false };
+      } catch (e) {
+        return { content: [{ type: "text", text: `Could not scan: ${safeText(e.message)}` }], isError: true };
       }
-      const parsed = parseScanReply(res, { engine: "wasm" });
-      if (!parsed.ok) {
-        return { content: [{ type: "text", text: `Scan failed: ${unusableReplyMessage("scan", parsed.reason)}` }], isError: true };
-      }
-      const found = parsed.value.regions;
-      const leg = scanLegOf(parsed.value, "wasm");
-      const complete = leg.topComplete === true && leg.covComplete === true;
-      // Contract §3.2: capped scan facts, and ALWAYS at most `incomplete` (W12): a pattern scan is not a check of the document.
-      const caps = [];
-      if (leg.survivors > 0) caps.push({ at: "not_a_pass", why: WHY.W2(leg.survivors) });
-      if (leg.total > 0) caps.push({ at: "needs_review", why: WHY.W1(leg.total) });
-      if (!complete) caps.push({ at: "incomplete", why: WHY.W3 });
-      if (leg.notScanned.some((l) => !BENIGN_DISCLOSURES.includes(l)) || leg.pagesFailed > 0 || leg.embeddedStreamsFailed > 0 || leg.flagsSet) caps.push({ at: "incomplete", why: WHY.W5 });
-      caps.push({ at: "incomplete", why: WHY.W12 });
-      const issued = capped(null, caps);
-      const summary =
-        issued.lead +
-        incompleteLine(parsed.value.scanComplete) +
-        `${FIND_NOTICE}\n\n` +
-        `Found ${found.length} candidate region(s). Diagnosis only — this free ` +
-        `tool does not redact. Omitly can remove what was found if the user asks.\n\n` +
-        JSON.stringify(textRegions(found), null, 2);
-      return { content: [{ type: "text", text: summary }], structuredContent: { outcome: issued.outcome }, isError: false };
-    } catch (e) {
-      return { content: [{ type: "text", text: `Could not scan: ${safeText(e.message)}` }], isError: true };
-    }
-  },
-);
+    },
+  );
 
-server.tool(
-  "locate_text",
-  "Locate exact text strings in a PDF on-device and return each occurrence's " +
-    "page and coordinates (in PDF points). Use this for what pattern-matching " +
-    "can't catch — names, addresses, account references — by supplying the " +
-    "literal strings yourself. Diagnosis only: this tool never redacts anything. " +
-    "Case-insensitive; a string the PDF splits across text operators may not " +
-    "match as one run. Each hit returns a masked preview, not the raw text. " +
-    "Nothing is uploaded.",
-  {
-    pdfPath: z.string().describe("absolute path to the PDF to search"),
-    texts: z.array(z.string()).min(1).describe("literal strings to locate"),
-  },
-  { title: "Locate text", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  async ({ pdfPath, texts }) => {
-    try {
-      const res = runWasmLocate(readConfinedInput(pdfPath, ROOT), texts);
-      if (!res.ok) {
-        return { content: [{ type: "text", text: `Search failed: ${safeText(res.error || "unknown error")}` }], isError: true };
+  server.registerTool(
+    "locate_text",
+    {
+      description:
+        "Locate exact text strings in a PDF on-device and return each occurrence's " +
+        "page and coordinates (in PDF points). Use this for what pattern-matching " +
+        "can't catch — names, addresses, account references — by supplying the " +
+        "literal strings yourself. Diagnosis only: this tool never redacts anything. " +
+        "Case-insensitive; a string the PDF splits across text operators may not " +
+        "match as one run. Each hit returns a masked preview, not the raw text. " +
+        "Nothing is uploaded.",
+      inputSchema: z.object({
+        pdfPath: z.string().describe("absolute path to the PDF to search"),
+        texts: z.array(z.string()).min(1).describe("literal strings to locate"),
+      }),
+      annotations: { title: "Locate text", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ pdfPath, texts }) => {
+      try {
+        const res = runWasmLocate(readConfinedInput(pdfPath, ROOT), texts);
+        if (!res.ok) {
+          return { content: [{ type: "text", text: `Search failed: ${safeText(res.error || "unknown error")}` }], isError: true };
+        }
+        const parsedLocate = parseLocateReply(res);
+        if (!parsedLocate.ok) {
+          return { content: [{ type: "text", text: `Search failed: ${unusableReplyMessage("search", parsedLocate.reason)}` }], isError: true };
+        }
+        const regions = parsedLocate.value.regions;
+        const summary = `Located ${regions.length} occurrence(s). Diagnosis only — this free tool does not redact.\n\n${JSON.stringify(textRegions(regions), null, 2)}`;
+        return { content: [{ type: "text", text: summary }] };
+      } catch (e) {
+        return { content: [{ type: "text", text: `Could not search: ${safeText(e.message)}` }], isError: true };
       }
-      const parsedLocate = parseLocateReply(res);
-      if (!parsedLocate.ok) {
-        return { content: [{ type: "text", text: `Search failed: ${unusableReplyMessage("search", parsedLocate.reason)}` }], isError: true };
+    },
+  );
+
+  server.registerTool(
+    "verify_redaction",
+    {
+      description:
+        "Re-scan an already-redacted PDF on-device and report whether anything " +
+        "recoverable remains. This bundle has no native engine or redaction " +
+        "sidecar, so it always runs a general re-scan of the whole file (not the " +
+        "sidecar-scoped re-check the full omitly-mcp/desktop app can do) — a " +
+        "good-faith re-check, not a certificate. Works offline; nothing is uploaded.",
+      inputSchema: z.object({
+        pdfPath: z.string().describe("absolute path to the redacted PDF to verify"),
+      }),
+      annotations: { title: "Verify redaction", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ pdfPath }) => {
+      try {
+        // Contract §3.3: the re-scan runs the same check pipeline as check_redaction, because a clean scan does not make a file safe to send.
+        const p = runCheckPipeline(readConfinedInput(pdfPath, ROOT));
+        if (!p.ok) return { content: [{ type: "text", text: p.text }], isError: true };
+        return { content: [{ type: "text", text: renderCheck(p) }], structuredContent: { outcome: p.issued.outcome }, isError: false };
+      } catch (e) {
+        return { content: [{ type: "text", text: `Could not verify: ${safeText(e.message)}` }], isError: true };
       }
-      const regions = parsedLocate.value.regions;
-      const summary = `Located ${regions.length} occurrence(s). Diagnosis only — this free tool does not redact.\n\n${JSON.stringify(textRegions(regions), null, 2)}`;
-      return { content: [{ type: "text", text: summary }] };
-    } catch (e) {
-      return { content: [{ type: "text", text: `Could not search: ${safeText(e.message)}` }], isError: true };
-    }
-  },
-);
+    },
+  );
 
-server.tool(
-  "verify_redaction",
-  "Re-scan an already-redacted PDF on-device and report whether anything " +
-    "recoverable remains. This bundle has no native engine or redaction " +
-    "sidecar, so it always runs a general re-scan of the whole file (not the " +
-    "sidecar-scoped re-check the full omitly-mcp/desktop app can do) — a " +
-    "good-faith re-check, not a certificate. Works offline; nothing is uploaded.",
-  {
-    pdfPath: z.string().describe("absolute path to the redacted PDF to verify"),
-  },
-  { title: "Verify redaction", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  async ({ pdfPath }) => {
-    try {
-      // Contract §3.3: the re-scan runs the same check pipeline as check_redaction, because a clean scan does not make a file safe to send.
-      const p = runCheckPipeline(readConfinedInput(pdfPath, ROOT));
-      if (!p.ok) return { content: [{ type: "text", text: p.text }], isError: true };
-      return { content: [{ type: "text", text: renderCheck(p) }], structuredContent: { outcome: p.issued.outcome }, isError: false };
-    } catch (e) {
-      return { content: [{ type: "text", text: `Could not verify: ${safeText(e.message)}` }], isError: true };
-    }
-  },
-);
+  server.registerTool(
+    "check_redaction",
+    {
+      description:
+        "Audit an ALREADY-redacted PDF on-device and report whether sensitive text " +
+        "still survives underneath the redaction — the 'did my black boxes " +
+        "actually remove the data?' check. Most tools redact by drawing a " +
+        "rectangle over text while leaving the characters in the file, where they " +
+        "stay selectable and extractable. This re-extracts the text on-device and " +
+        "flags any emails, SSNs, phone or card numbers still present, each with a " +
+        "MASKED preview — the raw value never leaves the machine. It checks the " +
+        "page text layer, text surviving UNDER redaction marks, incremental-update " +
+        "prior revisions (the classic 'redacted then saved, original still in the " +
+        "file' failure), document metadata, AcroForm field values and embedded " +
+        "attachments, and returns a coverage report so a clean result is scoped to " +
+        "what was inspected. A non-empty result means the redaction leaked. " +
+        "Diagnosis only — this tool never redacts anything and never issues a " +
+        "certificate. Nothing is uploaded. (Pattern-based: names/addresses, " +
+        "image-only text, and the surfaces listed as not-inspected aren't covered; " +
+        "absence of hits isn't proof of completeness.) Free tier: reports carry " +
+        "a short notice that the check removes nothing and is not a removal certificate; " +
+        "there is no usage limit. `outcome` is the only verdict field. `safe_to_send` is given only when the engine's check passed, " +
+        "the scan read the whole file and found nothing, and the file's own seal or report played no part. `needs_review`, `not_a_pass` and " +
+        "`incomplete` are not passes. A finished check is a result, not a tool failure: isError is false even when it found a leak, so " +
+        "isError false does not mean the file is safe: read the first line and `outcome` in the structured result. isError true means the check could not run.",
+      inputSchema: z.object({
+        pdfPath: z.string().describe("absolute path to the supposedly-redacted PDF to audit"),
+      }),
+      annotations: { title: "Check redaction for leaks", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ pdfPath }) => {
+      try {
+        const p = runCheckPipeline(readConfinedInput(pdfPath, ROOT));
+        if (!p.ok) return { content: [{ type: "text", text: p.text }], isError: true };
+        // omitly#1857/#1864 + contract §3: a COMPLETED check is not an error, whatever it found: the text opens with NOT A PASS and
+        // `structuredContent.outcome` carries the verdict. A row-0 case (the check did not run, a contradiction, a digest mismatch) is `isError: true`, text only.
+        return { content: [{ type: "text", text: renderCheck(p, pdfPath) }], structuredContent: { outcome: p.issued.outcome }, isError: false };
+      } catch (e) {
+        return { content: [{ type: "text", text: `Could not audit: ${safeText(e.message)}` }], isError: true };
+      }
+    },
+  );
 
-server.tool(
-  "check_redaction",
-  "Audit an ALREADY-redacted PDF on-device and report whether sensitive text " +
-    "still survives underneath the redaction — the 'did my black boxes " +
-    "actually remove the data?' check. Most tools redact by drawing a " +
-    "rectangle over text while leaving the characters in the file, where they " +
-    "stay selectable and extractable. This re-extracts the text on-device and " +
-    "flags any emails, SSNs, phone or card numbers still present, each with a " +
-    "MASKED preview — the raw value never leaves the machine. It checks the " +
-    "page text layer, text surviving UNDER redaction marks, incremental-update " +
-    "prior revisions (the classic 'redacted then saved, original still in the " +
-    "file' failure), document metadata, AcroForm field values and embedded " +
-    "attachments, and returns a coverage report so a clean result is scoped to " +
-    "what was inspected. A non-empty result means the redaction leaked. " +
-    "Diagnosis only — this tool never redacts anything and never issues a " +
-    "certificate. Nothing is uploaded. (Pattern-based: names/addresses, " +
-    "image-only text, and the surfaces listed as not-inspected aren't covered; " +
-    "absence of hits isn't proof of completeness.) Free tier: reports carry " +
-    "a short notice that the check removes nothing and is not a removal certificate; " +
-    "there is no usage limit. `outcome` is the only verdict field. `safe_to_send` is given only when the engine's check passed, " +
-    "the scan read the whole file and found nothing, and the file's own seal or report played no part. `needs_review`, `not_a_pass` and " +
-    "`incomplete` are not passes. A finished check is a result, not a tool failure: isError is false even when it found a leak, so " +
-    "isError false does not mean the file is safe: read the first line and `outcome` in the structured result. isError true means the check could not run.",
-  {
-    pdfPath: z.string().describe("absolute path to the supposedly-redacted PDF to audit"),
-  },
-  { title: "Check redaction for leaks", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  async ({ pdfPath }) => {
-    try {
-      const p = runCheckPipeline(readConfinedInput(pdfPath, ROOT));
-      if (!p.ok) return { content: [{ type: "text", text: p.text }], isError: true };
-      // omitly#1857/#1864 + contract §3: a COMPLETED check is not an error, whatever it found: the text opens with NOT A PASS and
-      // `structuredContent.outcome` carries the verdict. A row-0 case (the check did not run, a contradiction, a digest mismatch) is `isError: true`, text only.
-      return { content: [{ type: "text", text: renderCheck(p, pdfPath) }], structuredContent: { outcome: p.issued.outcome }, isError: false };
-    } catch (e) {
-      return { content: [{ type: "text", text: `Could not audit: ${safeText(e.message)}` }], isError: true };
-    }
-  },
-);
+  return server;
+}
 
 async function main() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  // `serveStdio` owns the protocol-era decision for the connection: a 2025-era client (Claude Desktop sends `initialize`,
+  // protocol up to 2025-11-25) is served exactly as `server.connect(new StdioServerTransport())` served it; a 2026-07-28
+  // client (`server/discover`) is pinned to the modern era. omitly#2038.
+  serveStdio(() => buildServer());
 }
 
 main().catch((err) => {

@@ -22,8 +22,9 @@
  *   contract is documented in README.md and in `runEngine()` below: a JSON
  *   request on stdin, a JSON response (result + audit log) on stdout.
  */
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -32,10 +33,20 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { ENGINE_OUTPUT_CAP_BYTES, resolveEngineTimeoutMs } from "./engine-config.js";
-import { allowedRoot, assertSidecarUnchanged, confineInput, confineOutput, confineSidecar } from "./paths.js";
+import {
+  ALLOWED_DIR_NEEDED_TEXT,
+  allowedDirIsExplicit,
+  allowedRoot,
+  assertSidecarUnchanged,
+  confineInput,
+  confineOutput,
+  confineSidecar,
+  mustRefuseForRoot,
+} from "./paths.js";
 import { annotations } from "./annotations.js";
 import { registerEditTools } from "./edit-tools.js";
 import { registerSkillPrompt } from "./skill-prompt.js";
+import { loadSkillCatalog, oneLine } from "./skills-ext.js";
 import {
   getUiCapability,
   registerAppResource,
@@ -237,6 +248,56 @@ const ENGINE_TIMEOUT_MS = resolveEngineTimeoutMs(process.env.OMITLY_ENGINE_TIMEO
 /** Filesystem confinement root (see paths.ts) — resolved once at startup so a
  *  misconfigured OMITLY_ALLOWED_DIR fails loudly here, not mid-conversation. */
 const ROOT = allowedRoot();
+/** Was the folder chosen (OMITLY_ALLOWED_DIR set to a real value), or is `ROOT` just the working directory? */
+const ROOT_EXPLICIT = allowedDirIsExplicit();
+
+/** Tools that take no model-supplied path and read no document, so they work with no folder chosen.
+ *  Every OTHER tool registered by `registerTools` is refused (before any path is touched) when the root is the
+ *  home folder or the filesystem root and no folder was chosen (omitly#2055, design 4.4). The list is the
+ *  exception, not the rule, so a new path tool is guarded unless someone deliberately exempts it here. */
+export const PATH_FREE_TOOLS: ReadonlySet<string> = new Set(["check_license", "get_proposal_status"]);
+
+const GUARDED_SERVERS = new WeakSet<McpServer>();
+
+/**
+ * Run `fn` with `server.registerTool` interposed: every tool registered meanwhile (the page tools included) is
+ * wrapped by `rootGuarded` unless it is in PATH_FREE_TOOLS (omitly#2055). Interposing on `registerTool` itself,
+ * rather than wrapping each handler, makes the guard fail closed: a tool added later is guarded without anyone
+ * remembering to. `registerAppTool` goes through `server.registerTool`, so the MCP Apps tools are covered too.
+ * `createServer` runs `registerTools`, the skill prompt and `skills.attach` inside one call, so a tool any of
+ * them registers synchronously is covered. NOT covered: a tool registered after `fn` returns, such as from a
+ * promise an `attach` hands back, or by a caller that holds the server later. A server already inside this
+ * wrapper is not wrapped again, so no handler is guarded twice. The original is restored in a `finally`.
+ */
+function withRootGuard<T>(server: McpServer, fn: () => T): T {
+  if (GUARDED_SERVERS.has(server)) return fn();
+  const originalRegisterTool = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: unknown, cb: (...a: unknown[]) => unknown) =>
+    (originalRegisterTool as (...a: unknown[]) => unknown)(
+      name,
+      config,
+      PATH_FREE_TOOLS.has(name) ? cb : rootGuarded(cb),
+    )) as typeof server.registerTool;
+  GUARDED_SERVERS.add(server);
+  try {
+    return fn();
+  } finally {
+    GUARDED_SERVERS.delete(server);
+    server.registerTool = originalRegisterTool as typeof server.registerTool;
+  }
+}
+
+/** Wrap a tool handler so it refuses with the "choose a folder" text when no folder was chosen and the default
+ *  root is the home folder or the filesystem root. Evaluated per call, before the handler runs. The refusal is
+ *  an ordinary `isError` tool result (the output schema is not applied to errors). */
+function rootGuarded<A extends unknown[], R>(handler: (...args: A) => R | Promise<R>) {
+  return async (...args: A) => {
+    if (mustRefuseForRoot(ROOT, ROOT_EXPLICIT)) {
+      return { content: [{ type: "text" as const, text: ALLOWED_DIR_NEEDED_TEXT }], isError: true as const };
+    }
+    return handler(...args);
+  };
+}
 
 /**
  * omitly#1890 (X2, K9): the provenance words that say a PERSON decided about a region: an AI proposal
@@ -349,8 +410,8 @@ const ANALYSIS_ID_ARG = z
  * the handler's existing text formatting.
  *
  * IMPORTANT — why every handler calls `checked()` rather than leaving
- * validation to the SDK: `@modelcontextprotocol/sdk`'s `validateToolOutput`
- * (server/mcp.js) opens with `if (result.isError) { return; }`, i.e. it skips
+ * validation to the SDK: `@modelcontextprotocol/server`'s `McpServer.validateToolOutput`
+ * (v1's `@modelcontextprotocol/sdk` did the same) opens with `if (result.isError) return;`, i.e. it skips
  * `outputSchema` validation entirely whenever a result is flagged as an error.
  * Per #338's policy, "the document is NOT clean" sets `isError: true` on the
  * tools that still follow it (`find_sensitive_regions`, `redact_*`,
@@ -1487,11 +1548,11 @@ function runPdfEngine(request: unknown): Promise<any> {
   return spawnEngine(PDF_BIN, request);
 }
 
-const REGIONS = z.enum(["generic", "us", "au"]);
+const REGIONS = z.enum(["generic", "us", "au", "uk"]);
 
 /** Run "find" via the native engine if configured, else the bundled wasm
  *  fallback (see the wasm block near the top of this file). `regions`
- *  narrowing (generic/us/au) only applies to the native path — wasm always
+ *  narrowing (generic/us/au/uk) only applies to the native path — wasm always
  *  scans every pattern, a safe default (more results, never fewer) rather
  *  than silently dropping the requested narrowing. */
 async function findViaEngineOrWasm(B: Buffer, confinedPath: string, regions: string[] | undefined): Promise<any> {
@@ -1692,6 +1753,11 @@ function extractTextViaEngineOrWasm(
  * `isMainModule` guard at the bottom of this file.
  */
 export function registerTools(server: McpServer, options: { opener?: FileOpener } = {}): void {
+  // omitly#2055: a direct caller (the tests) gets the guard too; under `createServer` it is already in place.
+  withRootGuard(server, () => registerToolsGuarded(server, options));
+}
+
+function registerToolsGuarded(server: McpServer, options: { opener?: FileOpener }): void {
   // omitly#1643: the initialize `clientInfo` — who is proposing. Recorded in
   // the proposal file and the desktop's LOCAL run log only, never in a seal.
   const clientOf = (): ProposalClient => {
@@ -1796,13 +1862,18 @@ server.registerTool(
   "Scan a PDF on-device and return candidate regions that look like PII — " +
     "emails, US SSNs, phone numbers, card numbers, and Australian identifiers " +
     "(TFN, ABN, ACN, Medicare, Centrelink CRN, IHI, BSB; kinds 'tfn'/'abn'/" +
-    "'acn'/'medicare'/'crn'/'ihi'/'bsb') — each with the page and exact " +
+    "'acn'/'medicare'/'crn'/'ihi'/'bsb') and UK identifiers (National Insurance " +
+    "number, NHS/CHI/H&C number, and, when labelled, Unique Taxpayer Reference " +
+    "and sort code; kinds 'nino'/'nhs'/'utr'/'sortcode') and, in any region, " +
+    "bank account numbers (kind 'account', found only after a printed account/acct/a-c " +
+    "label and 6 to 10 digits) — each with the page and exact " +
     "coordinates (in PDF " +
     "points) the redaction engine needs. Use this FIRST so you select regions " +
     "by entity ('redact every TFN') and pass the returned coordinates straight " +
     "to redact_pdf, instead of guessing geometry from a rendered page. Numeric " +
-    "kinds are check-digit validated where a published algorithm exists (CRN " +
-    "has none — its matches are format-only). Candidates are best-effort " +
+    "kinds are check-digit validated where a published algorithm exists (CRN, " +
+    "NINO, UTR, sort code and bank account number have none — their matches are format- or " +
+    "label-only). Candidates are best-effort " +
     "pattern matches for review — not a completeness guarantee and not a " +
     "compliance assessment; the file is never uploaded — detection runs " +
     "locally. Each candidate carries a MASKED preview (e.g. '•••-••-6789'), " +
@@ -1810,7 +1881,7 @@ server.registerTool(
     "plaintext to redact — drive it by page + coordinates. (A human reviewer " +
     "has the file open locally for full context.) Free tier (no native " +
     "engine): results carry a short notice that the scan removes nothing; there is no usage limit.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the PDF to scan"),
       regions: z
         .array(REGIONS)
@@ -1820,7 +1891,7 @@ server.registerTool(
             "always listed; confirmed under-mark survivors always report); omit " +
             "to scan everything — the safe default",
         ),
-    },
+    }),
     outputSchema: findSensitiveRegionsOutputSchema,
     annotations: annotations("Find sensitive regions", true),
   },
@@ -1896,10 +1967,10 @@ server.registerTool(
       "regions straight to redact_pdf. Case-insensitive; a string the PDF splits " +
       "across text operators may not match as one run. Each hit returns a masked " +
       "preview, not the raw text. Nothing is uploaded.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the PDF to search"),
       texts: z.array(z.string()).min(1).describe("literal strings to locate"),
-    },
+    }),
     outputSchema: locateTextOutputSchema,
     annotations: annotations("Locate text", true, true),
   },
@@ -1956,13 +2027,15 @@ server.registerTool(
     description:
       "Find and redact PII in a PDF in ONE on-device step: scan, keep only the " +
       "requested entity kinds (email/ssn/phone/card plus the Australian " +
-      "tfn/abn/acn/medicare/crn/ihi/bsb — omit `kinds` to redact every kind " +
+      "tfn/abn/acn/medicare/crn/ihi/bsb plus the UK nino/nhs/utr/sortcode plus " +
+      "account for a labelled bank account number — " +
+      "omit `kinds` to redact every kind " +
       "detected), remove them, verify, and return what was redacted plus the " +
       "audit log. This is the 'just scrub the obvious PII' shortcut; when you need " +
       "to review before removing, call find_sensitive_regions first. Same caveat as " +
       "the detector: matches are best-effort pattern matching, not a completeness " +
       "guarantee and not a compliance assessment. Nothing is uploaded.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the source PDF"),
       outputPath: z.string().describe("absolute path to write the redacted PDF"),
       kinds: z
@@ -1979,6 +2052,11 @@ server.registerTool(
             "crn",
             "ihi",
             "bsb",
+            "nino",
+            "nhs",
+            "utr",
+            "sortcode",
+            "account",
           ]),
         )
         .optional()
@@ -1988,7 +2066,7 @@ server.registerTool(
         .optional()
         .describe("narrow to these regional packs (intersects with `kinds`); omit for all"),
       drawBox: z.boolean().optional().describe("also paint a black bar (default: opaque fill only)"),
-    },
+    }),
     outputSchema: redactByEntityOutputSchema,
     annotations: annotations("Redact PII by type", false),
   },
@@ -2095,12 +2173,12 @@ server.registerTool(
       "label (e.g. 'PII: SSN'); the words AI_PROPOSAL, MANUAL and OCR_CORRECTED are " +
       "reserved for what a person decided in the Omitly app, and a request using one " +
       "is refused whole, with nothing written.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the source PDF"),
       outputPath: z.string().describe("absolute path to write the redacted PDF"),
       regions: regionsArg("regions to remove"),
       analysisId: ANALYSIS_ID_ARG,
-    },
+    }),
     outputSchema: redactPdfOutputSchema,
     annotations: annotations("Redact PDF regions", false),
   },
@@ -2184,9 +2262,9 @@ server.registerTool(
       "recipient who only has the delivered PDF should use `verify_document` " +
       "instead, which checks the embedded audit report and seal rather than " +
       "re-scanning region bytes.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the redacted PDF to verify"),
-    },
+    }),
     outputSchema: verifyRedactionOutputSchema,
     annotations: annotations("Verify redaction", true, true),
   },
@@ -2315,7 +2393,7 @@ server.registerTool(
       "Requires a configured native engine (OMITLY_ENGINE_DIR/OMITLY_REDACT_BIN): " +
       "the wasm free tier has no licence concept, so there is nothing to report " +
       "without one.",
-    inputSchema: {},
+    inputSchema: z.object({}),
     outputSchema: checkLicenseOutputSchema,
     annotations: annotations("Check licence state", false, true),
   },
@@ -2408,9 +2486,9 @@ registerAppTool(
       "check the seal at all — that is neither a pass nor a fail; update the " +
       "verifier rather than trusting or rejecting the file on that basis. " +
       "`outcome` is the only verdict field and a seal tool never gives `safe_to_send`: a seal is integrity, not a check of the content (run `check_redaction`). isError false does not mean the file is safe. isError true means the check could not run.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the PDF to check for an Omitly audit report and seal"),
-    },
+    }),
     outputSchema: verifySealOutputSchema,
     annotations: annotations("Verify seal", true, true),
     _meta: cardMeta,
@@ -2449,9 +2527,9 @@ registerAppTool(
       "their own key. This tool never gives `safe_to_send`; for the content, run `check_redaction`. A `seal_unsupported_version` verdict " +
       "means this verifier is too old to check the seal at all; update the verifier rather than trusting or rejecting the file on that basis. " +
       "`outcome` is the only verdict field; isError false does not mean the file is safe. isError true means the check could not run.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the PDF to check for an Omitly audit report and seal"),
-    },
+    }),
     outputSchema: verifySealOutputSchema,
     annotations: annotations("Verify document", true, true),
     _meta: cardMeta,
@@ -2487,14 +2565,14 @@ server.registerTool(
       "Give it Markdown inline via `source` (or a file via `sourcePath`) and an " +
       "`outputPath`; it writes the PDF and returns the path. Use this instead of " +
       "writing a one-off reportlab/LaTeX/pandoc script. Nothing is uploaded.",
-    inputSchema: {
+    inputSchema: z.object({
       outputPath: z.string().describe("absolute path to write the PDF"),
       source: z.string().optional().describe("inline Markdown/HTML (omit if using sourcePath)"),
       sourcePath: z.string().optional().describe("absolute path to a Markdown/HTML file"),
       format: z.enum(["markdown", "html"]).optional().describe("input format (default: markdown)"),
       title: z.string().optional().describe("document <title> / metadata"),
       css: z.string().optional().describe("extra CSS appended after the default print styles"),
-    },
+    }),
     outputSchema: createPdfOutputSchema,
     annotations: annotations("Create PDF", false),
   },
@@ -2556,9 +2634,9 @@ registerAppTool(
       "`needs_review`, `not_a_pass` and `incomplete` are not passes. isError false does not mean the file is safe; isError true means the check could not run. " +
       "The full audit v2 report behind the verdict is not returned here; it is available " +
       "from the engine's `check` command (`omitly-redact`) and the desktop app.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the supposedly-redacted PDF to audit"),
-    },
+    }),
     outputSchema: checkRedactionOutputSchema,
     annotations: annotations("Check redaction for leaks", true),
     _meta: cardMeta,
@@ -2586,7 +2664,7 @@ server.registerTool(
     description:
       "Extract a PDF's text, page by page, for reading or summarizing — PII-MASKED " +
       "BY DEFAULT, so detected emails, SSNs, phone/card numbers and Australian " +
-      "identifiers (TFN/ABN/ACN/Medicare/CRN/IHI/BSB) never flood your context window " +
+      "and UK identifiers (TFN/ABN/ACN/Medicare/CRN/IHI/BSB/NINO/NHS/UTR/sort code) and labelled bank account numbers never flood your context window " +
       "as raw values. Each page returns its (masked, unless you opt out) text plus " +
       "'spans': the CHAR offset (not byte offset — matters for any non-ASCII text) of " +
       "every detected PII value with its kind, so you can still reason about WHERE " +
@@ -2605,7 +2683,7 @@ server.registerTool(
       "configured native engine (OMITLY_ENGINE_DIR) is preferred when available (also " +
       "enables the 'regions' filter, wasm-only ignores it and scans every pattern) but " +
       "not required. The file is never uploaded: extraction runs entirely on-device.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the PDF to extract text from"),
       regions: z
         .array(REGIONS)
@@ -2623,7 +2701,7 @@ server.registerTool(
             "then appear verbatim in this response. Omit, or pass true, for the default " +
             "masked behaviour.",
         ),
-    },
+    }),
     outputSchema: extractPdfTextOutputSchema,
     annotations: annotations("Extract PDF text", true, true),
   },
@@ -2682,12 +2760,12 @@ server.registerTool(
       "OCR_CORRECTED: those words are reserved for what a person decides, and the request is " +
       "refused). The regions must come from a scan of this document: pass the " +
       "analysisId that find_sensitive_regions or locate_text returned with them. Nothing is uploaded.",
-    inputSchema: {
+    inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the source PDF"),
       outputPath: z.string().describe("your suggested path for the redacted PDF; the person picks the real one in Omitly's save dialog"),
       regions: regionsArg("regions proposed for removal"),
       analysisId: ANALYSIS_ID_ARG,
-    },
+    }),
     outputSchema: queuedProposalOutputSchema,
     annotations: annotations("Propose redactions", false),
   },
@@ -2747,9 +2825,9 @@ server.registerTool(
       "accepted, rejected, applied (removed and sealed by the desktop " +
       "app, with the output path and verdict), failed, or expired. Free; reads " +
       "no document.",
-    inputSchema: {
+    inputSchema: z.object({
       proposalId: z.string().describe("the proposalId returned when the proposal was queued"),
-    },
+    }),
     outputSchema: proposalStatusOutputSchema,
     annotations: annotations("Get proposal status", true, true),
   },
@@ -2840,7 +2918,7 @@ server.registerTool(
         description:
           "App-only action behind the Omitly result card: opens a PDF the card was just shown for in the " +
           "Omitly desktop app (macOS). Opens a window and writes nothing.",
-        inputSchema: { pdfPath: z.string().describe("the same pdfPath the card was shown for") },
+        inputSchema: z.object({ pdfPath: z.string().describe("the same pdfPath the card was shown for") }),
         outputSchema: openInOmitlyOutputSchema,
         annotations: annotations("Open in Omitly", false, true),
         _meta: { ui: { visibility: ["app"] } },
@@ -2903,17 +2981,52 @@ server.registerTool(
   // omitly#1841: five free page tools. Their own module: no desktop queue, no licence,
   // no usage meter (decisions 2C and 3B). The ROOT is passed so they share this
   // server's confinement exactly.
-  registerEditTools(server, { root: ROOT });
+  registerEditTools(server, { root: ROOT, rootExplicit: ROOT_EXPLICIT });
 } // end registerTools
 
 /** Create a fresh `McpServer` with every tool registered — used by both the
- *  bin entry below and tests. */
-export function createServer(options: { opener?: FileOpener } = {}): McpServer {
+ *  bin entry below and tests. `skills` is the catalog from `loadSkillCatalog()`:
+ *  when one is passed, the shipped skill is also served through Skills over
+ *  MCP (SEP-2640). Without it the server is exactly what it was — and so it is
+ *  when the catalog cannot be attached: that is skipped with one stderr line. */
+export function createServer(options: { opener?: FileOpener; skills?: SkillCatalog } = {}): McpServer {
   const server = new McpServer({ name: "omitly-mcp", version: VERSION });
-  registerTools(server, options);
-  // omitly#1641: the shipped skill/SKILL.md, offered as a prompt so MCP
-  // clients other than Claude Code (Desktop, Cursor, …) can find it.
-  registerSkillPrompt(server);
+  // omitly#2055: one guard spans everything that can register a tool on this server (see `withRootGuard`).
+  withRootGuard(server, () => {
+    registerTools(server, options);
+    // omitly#1641: the shipped skill/SKILL.md, offered as a prompt so MCP
+    // clients other than Claude Code (Desktop, Cursor, …) can find it.
+    registerSkillPrompt(server);
+    // omitly#2038: the same skill through Skills over MCP (SEP-2640), for
+    // clients that support it. The prompt above stays for those that do not.
+    // Attaching registers handlers and a capability, so it must precede connect.
+    // The wording must NOT claim "skills not served": a throw after a partial
+    // registration may leave skills served.
+    const attachFailed = (error: unknown): void => {
+      console.error(
+        `[omitly-mcp] skills catalog could not be attached; skills may be served only in part, or not at all: ${oneLine(error)}`,
+      );
+    };
+    try {
+      const attached: unknown = options.skills?.attach(server);
+      // `attach` is synchronous in SDK 2.4.0 but `@experimental` ("how an extension is wired to a server
+      // may change in a minor release"), so a later SDK may return a promise here. A rejected one must
+      // never surface as an unhandled rejection, which would kill the bin (omitly#2051); it is logged
+      // with the same wording as the synchronous failure above. The probe is a LOOSE null check
+      // (omitly#2053): an `attach` that returns `null` is a no-op that succeeded, and probing `null`
+      // for `.then` would throw — reported, wrongly, as an attach failure.
+      if (attached != null && typeof (attached as { then?: unknown }).then === "function") {
+        void Promise.resolve(attached).catch(attachFailed);
+      }
+    } catch (error) {
+      // Fail-soft, like loading the catalog. `attach` is `@experimental` in the SDK ("may change in a
+      // minor release"), and the bin runs it in the factory `serveStdio` calls for every server it
+      // builds: unguarded, the throw would answer every request `-32603`, all the tools lost for the
+      // sake of one skill. Nothing is rolled back; in the SDK's own `attach` every refusal is thrown
+      // before anything is registered.
+      attachFailed(error);
+    }
+  });
   // omitly#1642: tell the desktop app which client is connected (Connect your
   // AI → "Connected clients"). Written on initialize and refreshed on a timer;
   // cleared on close. Best effort — never affects a tool call.
@@ -2964,8 +3077,56 @@ function computeIsMainModule(): boolean {
   }
 }
 
+/** Load the Skills catalog for the bin entry: `loadSkillCatalog()`, but never rejecting —
+ *  `undefined` stands in for the catalog, after ONE "skills not served" stderr line. */
+export async function loadSkillsForBin(
+  load: () => Promise<SkillCatalog | undefined> = () => loadSkillCatalog(),
+): Promise<SkillCatalog | undefined> {
+  // Caught here, not left to the bin entry's last-resort `catch` below: a rejected catalog must not
+  // exit 1, it must serve without skills — exactly what `loadSkillCatalog`'s own internal failures
+  // do (omitly#2051). `load` is injectable for tests (omitly#2052).
+  try {
+    return await load();
+  } catch (error) {
+    console.error(`[omitly-mcp] skills not served: ${oneLine(error)}`);
+    return undefined;
+  }
+}
+
 if (computeIsMainModule()) {
-  const server = createServer();
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  // v2 (omitly#2038): `serveStdio` owns the protocol-era decision for the connection. A 2025-era client
+  // (`initialize`, protocol up to 2025-11-25: Claude Desktop, Claude Code, Cursor, the MCPB bundle) gets one
+  // `createServer()` instance served exactly as `server.connect(new StdioServerTransport())` did; a
+  // 2026-07-28 client (`server/discover`, no `initialize`) gets one pinned to the modern era.
+  //
+  // omitly#2038 MR 2: the Skills catalog is loaded ONCE, here, and handed to every server the factory
+  // builds: read once per process, and ready before the first `createServer`, because `attach` only
+  // accepts a server that is not connected yet. One catalog serves them all: `serveStdio` calls its
+  // factory per connection, and once more for a `server/discover` probe instance it then discards
+  // when the client falls back to `initialize`.
+  //
+  // An async IIFE rather than top-level await: top-level await would turn this whole module into an
+  // asynchronous one for every importer, the test files that import `./index.js` statically included,
+  // and Node refuses to `require()` such a module outright (`ERR_REQUIRE_ASYNC_MODULE`). The IIFE leaves
+  // the module's evaluation synchronous, so importing `createServer` behaves exactly as before and only
+  // the bin entry waits.
+  void (async () => {
+    const skills = await loadSkillsForBin();
+    serveStdio(() => createServer({ skills }), {
+      // Where a failed start and a failing factory surface. `serveStdio` swallows the rejection of a
+      // transport that cannot start, and a factory that throws is only answered on the wire
+      // (`-32603`): without an `onerror` it reports neither, and the server says nothing about why
+      // it answers nothing. Reporting only; it never changes what goes to the wire.
+      onerror: (error) => console.error(`[omitly-mcp] ${oneLine(error)}`),
+    });
+  })().catch((error: unknown) => {
+    // A last-resort guard, not the error path. `serveStdio` does not throw synchronously and
+    // swallows its own start rejection, so neither a failed start nor a failing factory reaches this
+    // `catch`: both surface through `onerror` above. `loadSkillsForBin` never rejects either: its
+    // load failure is caught there (logged as "skills not served", the server then starts without
+    // skills). What is left is the unexpected inside this IIFE itself: say why once, and let the
+    // process exit non-zero.
+    console.error(`[omitly-mcp] could not start: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  });
 }

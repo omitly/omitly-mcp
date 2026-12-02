@@ -19,8 +19,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { checkRedactionOutputSchema, verdictHeading } from "./index.js";
 import { applyScanToVerdict } from "./verdict-rule.js";
@@ -508,6 +507,39 @@ test("sensitiveRows: groups kinds by their pages, counts, and phrases pages", ()
   assert.equal(pagesPhrase([3]), "page 3");
   assert.equal(pagesPhrase([5, 1, 3, 3]), "pages 1, 3 and 5");
   assert.equal(pagesPhrase(Array.from({ length: 12 }, (_, i) => i + 1)), "12 pages");
+});
+
+test("sensitiveRows: the UK kinds (omitly#2031) use their own nouns and never print the kind codes", () => {
+  // Kinds sharing the same pages share a row: nino/utr/sortcode are all on page 1,
+  // the NHS number sits on page 2.
+  const rows = sensitiveRows(
+    { regions: [region("nino", 0), region("nino", 0), region("nhs", 1), region("utr", 0), region("sortcode", 0)] },
+    false,
+  );
+  assert.equal(rows.total, 5);
+  assert.deepEqual(rows.rows, [
+    "2 National Insurance numbers, 1 Unique Taxpayer Reference and 1 sort code on page 1",
+    "1 NHS number on page 2",
+  ]);
+  // The card prints nouns only: the raw kind codes never reach a person's eyes.
+  for (const row of rows.rows) {
+    for (const code of ["nino", "nhs", "utr", "sortcode"]) {
+      assert.ok(!row.includes(code), `a row prints the raw kind code "${code}": ${row}`);
+    }
+  }
+});
+
+test("sensitiveRows: a bank account number (omitly#2034) uses its own noun and never prints the kind code", () => {
+  // Same page as the sort code, so they share a row.
+  const rows = sensitiveRows({ regions: [region("sortcode", 0), region("account", 0)] }, false);
+  assert.equal(rows.total, 2);
+  assert.deepEqual(rows.rows, ["1 sort code and 1 bank account number on page 1"]);
+  assert.deepEqual(sensitiveRows({ regions: [region("account", 1)] }, false).rows, ["1 bank account number on page 2"]);
+  assert.deepEqual(sensitiveRows({ regions: [region("account", 0), region("account", 0)] }, false).rows, [
+    "2 bank account numbers on page 1",
+  ]);
+  // The raw kind code ("account" on its own) never reaches a person's eyes: it only appears inside the noun.
+  for (const row of rows.rows) assert.ok(!/\baccount\b(?! number)/.test(row), row);
 });
 
 test("[wasm] a failed redaction (text under a black box) plus visible text: red wins, the covered value is not listed as visible", async () => {

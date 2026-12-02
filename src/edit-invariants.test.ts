@@ -14,8 +14,7 @@ import { test } from "node:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { makeDoc, pageMarkers, put, tempRoot, textOf } from "./edit-fixtures.test.js";
 

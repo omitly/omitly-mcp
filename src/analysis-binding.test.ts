@@ -26,8 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { PDFDocument } from "pdf-lib";
 
 import { ANALYSES_MAX, enqueueProposal, readProposal, recordAnalysis, recordAnalysisOf, sha256OfFile } from "./desktop.js";

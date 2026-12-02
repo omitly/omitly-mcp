@@ -10,9 +10,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
 import { registerEditTools, type EditToolsOptions } from "./edit-tools.js";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -270,7 +269,7 @@ export async function withEditClient<T>(
   await Promise.all([server.connect(a), client.connect(b)]);
   try {
     return await fn(
-      async (name, args, signal) => (await client.callTool({ name, arguments: args }, undefined, signal ? { signal } : undefined)) as ToolResult,
+      async (name, args, signal) => (await client.callTool({ name, arguments: args }, signal ? { signal } : undefined)) as ToolResult,
       client,
     );
   } finally {

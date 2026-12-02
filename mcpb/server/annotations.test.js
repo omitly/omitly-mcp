@@ -16,8 +16,8 @@ const METERED = ["check_redaction", "find_sensitive_regions"];
 const EXPECTED = ["check_redaction", "find_sensitive_regions", "locate_text", "verify_redaction"];
 
 test("every MCPB tool has a title and the four boolean hints", async () => {
-  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
+  const { Client } = await import("@modelcontextprotocol/client");
+  const { StdioClientTransport } = await import("@modelcontextprotocol/client/stdio");
   const state = mkdtempSync(path.join(tmpdir(), "omitly-mcpb-annot-"));
   const transport = new StdioClientTransport({
     command: process.execPath,

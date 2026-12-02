@@ -84,7 +84,8 @@ test("split prefix pattern", () => {
 
 test("the refusal table: every code has its exact fixed message", () => {
   const expected: Record<string, string> = {
-    allowed_dir_needed: "Set OMITLY_ALLOWED_DIR to the folder your PDFs are in.",
+    allowed_dir_needed:
+      "Set OMITLY_ALLOWED_DIR to the folder your PDFs are in. With the Omitly plugin, choose the folder in the plugin's settings (in Claude Code: /plugin, then Omitly, then Configure).",
     not_a_file: "That path is not a file.",
     not_a_directory: "That output folder does not exist.",
     not_pdf_name: "Output files must end in .pdf.",

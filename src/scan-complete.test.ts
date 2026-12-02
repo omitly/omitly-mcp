@@ -19,8 +19,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE = path.join(HERE, "..", "..");
@@ -54,7 +53,7 @@ async function importFresh(env: Partial<Record<(typeof ENV_KEYS)[number], string
 }
 
 async function withClient<T>(
-  createServer: () => import("@modelcontextprotocol/sdk/server/mcp.js").McpServer,
+  createServer: () => import("@modelcontextprotocol/server").McpServer,
   fn: (client: InstanceType<typeof Client>) => Promise<T>,
 ): Promise<T> {
   const server = createServer();

@@ -35,8 +35,8 @@ const loadMatcher = async () => {
 
 /** The bundle server (`variant: "bundle"`) or the mirror's (`"overlay"`: the same files with the overlay's index.js), over stdio. */
 async function start(variant, fixtureRel) {
-  const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-  const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+  const { Client } = require("@modelcontextprotocol/client");
+  const { StdioClientTransport } = require("@modelcontextprotocol/client/stdio");
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), `omitly-mcpb-v02-${variant}-`)));
   const app = path.join(root, "app");
   mkdirSync(path.join(app, "server"), { recursive: true });

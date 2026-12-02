@@ -137,8 +137,8 @@ test("the real bundle server: a file with made-up values is Needs Review, never 
   let client;
   try {
     const { PDFDocument, StandardFonts } = require("pdf-lib");
-    const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-    const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+    const { Client } = require("@modelcontextprotocol/client");
+    const { StdioClientTransport } = require("@modelcontextprotocol/client/stdio");
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "omitly-mcpb-1864-")));
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica);

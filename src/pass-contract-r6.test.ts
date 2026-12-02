@@ -9,8 +9,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildModel, renderCardHtml, type CardContext } from "./result-card.js";
 import { parseCheckEnvelope, parseRedactAudit, parseScanReply, parseSealEnvelope, parseSealReply } from "./replies.js";
 

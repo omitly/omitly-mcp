@@ -2,7 +2,8 @@
   "mcpServers": {
     "omitly": {
       "command": "npx",
-      "args": ["-y", "omitly-mcp@5.6.4"]
+      "args": ["-y", "omitly-mcp@5.6.6"],
+      "env": { "OMITLY_ALLOWED_DIR": "${user_config.allowed_dir}" }
     }
   }
 }

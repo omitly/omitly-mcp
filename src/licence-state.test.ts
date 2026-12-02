@@ -13,9 +13,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import * as path from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { PRESENCE_FRESH_MS, parseDesktopLicence, readDesktopPresence, recordAnalysis, sha256OfFile } from "./desktop.js";
 import { proposeUnavailableText, queuedText, removalTrialOverText, removalUnavailableText, trialClause } from "./removal.js";
 

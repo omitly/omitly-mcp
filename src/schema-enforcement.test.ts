@@ -7,8 +7,8 @@
  * future handler regression starts emitting a raw field.
  *
  * The obvious answer — "the declared `outputSchema` catches it" — is false on
- * exactly the branches that matter. `@modelcontextprotocol/sdk`'s
- * `validateToolOutput` begins `if (result.isError) { return; }`, so it skips
+ * exactly the branches that matter. `@modelcontextprotocol/server`'s
+ * `McpServer.validateToolOutput` (as in v1's `@modelcontextprotocol/sdk`) begins `if (result.isError) return;`, so it skips
  * output validation on every error-flagged result. Per #338's settled policy,
  * "this document is NOT clean" is precisely what sets `isError: true` here, so
  * the SDK skips validation on the three branches carrying
@@ -21,9 +21,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client } from "@modelcontextprotocol/client";
+import { McpServer, InMemoryTransport } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { checked, checkRedactionOutputSchema } from "./index.js";
 
@@ -105,7 +104,7 @@ test("an isError result carrying an undeclared field fails the tool call instead
     "leaky_check",
     {
       description: "test double for a regressed handler on the 'PII found' branch",
-      inputSchema: {},
+      inputSchema: z.object({}),
       outputSchema: checkRedactionOutputSchema,
     },
     async () => {

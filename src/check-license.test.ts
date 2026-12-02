@@ -30,8 +30,7 @@ import { test } from "node:test";
 import { mkdtempSync, realpathSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { checked, checkLicenseOutputSchema } from "./index.js";
 
 /** A real-shaped fingerprint: 64 hex chars, exactly what the licensing

@@ -38,8 +38,8 @@ const verdict = (state, blocking = false, over = {}, top = {}) => ({ verdict: st
 
 /** A copy of the bundle server beside a stub wasm whose replies come from a JSON file, started over stdio. */
 async function start() {
-  const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-  const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+  const { Client } = require("@modelcontextprotocol/client");
+  const { StdioClientTransport } = require("@modelcontextprotocol/client/stdio");
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "omitly-mcpb-passcontract-")));
   const app = path.join(root, "app");
   mkdirSync(path.join(app, "server"), { recursive: true });

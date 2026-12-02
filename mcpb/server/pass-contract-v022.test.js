@@ -35,8 +35,8 @@ const result = (state, over = {}) => ({
 const verdict = (state, blocking = false, over = {}) => ({ verdict: state, blocking, result: result(state, { blocking, ...over }), report: null, reason_code: null });
 
 async function start(variant, docName = "doc.pdf") {
-  const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-  const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+  const { Client } = require("@modelcontextprotocol/client");
+  const { StdioClientTransport } = require("@modelcontextprotocol/client/stdio");
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), `omitly-mcpb-v021-${variant}-`)));
   const app = path.join(root, "app");
   mkdirSync(path.join(app, "server"), { recursive: true });

@@ -12,9 +12,8 @@ import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
 import { SKILL_PROMPT_NAME, SKILL_URL, parseSkill, registerSkillPrompt } from "./skill-prompt.js";
 
 const tmp = () => realpathSync(mkdtempSync(path.join(tmpdir(), "omitly-skill-prompt-")));
@@ -92,4 +91,32 @@ test("parseSkill reads a folded description and quoted name", () => {
   assert.equal(parseSkill("---\nname: x\n---\nbody"), undefined, "no description → skip");
   const c = parseSkill("---\nname: x\ndescription: d\n---\nA\n  <!-- note -->\nB <!-- inline --> C\n");
   assert.equal(c?.body, "A\nB  C");
+});
+
+test("a leading BOM changes nothing: parseSkill of the shipped file with one deep-equals without", () => {
+  // `readFileSync(url, "utf8")` keeps a leading U+FEFF in the string, and a BOM before the
+  // frontmatter would stop the `^---` match, losing the whole skill (omitly#2049).
+  const x = readFileSync(SKILL_URL, "utf8");
+  const without = parseSkill(x);
+  assert.ok(without, "skill/SKILL.md must parse — it ships in the npm tarball");
+  assert.deepEqual(parseSkill("\uFEFF" + x), without);
+});
+
+test("through a connected client: a SKILL.md with a leading BOM serves the same body as the shipped file", async () => {
+  const dir = tmp();
+  const file = path.join(dir, "SKILL.md");
+  writeFileSync(file, "\uFEFF" + readFileSync(SKILL_URL, "utf8"));
+  const server = new McpServer({ name: "t", version: "0" });
+  assert.equal(
+    registerSkillPrompt(server, pathToFileURL(file)),
+    true,
+    "a BOM must not stop the prompt from registering",
+  );
+  const client = await connect(server);
+  const shipped = parseSkill(readFileSync(SKILL_URL, "utf8"));
+  assert.ok(shipped, "skill/SKILL.md must parse");
+  const served = await client.getPrompt({ name: SKILL_PROMPT_NAME, arguments: {} });
+  assert.equal(served.messages.length, 1);
+  assert.equal((served.messages[0].content as { text: string }).text, shipped.body);
+  await client.close();
 });

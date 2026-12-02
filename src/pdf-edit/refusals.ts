@@ -52,7 +52,8 @@ export const CHILD_CODES: ReadonlySet<string> = new Set<EditCode>([
 ]);
 
 const FIXED: Record<Exclude<EditCode, "page_spec" | "page_out_of_range" | "duplicate_page" | "split_name_clash">, string> = {
-  allowed_dir_needed: "Set OMITLY_ALLOWED_DIR to the folder your PDFs are in.",
+  allowed_dir_needed:
+    "Set OMITLY_ALLOWED_DIR to the folder your PDFs are in. With the Omitly plugin, choose the folder in the plugin's settings (in Claude Code: /plugin, then Omitly, then Configure).",
   not_a_file: "That path is not a file.",
   not_a_directory: "That output folder does not exist.",
   not_pdf_name: "Output files must end in .pdf.",
