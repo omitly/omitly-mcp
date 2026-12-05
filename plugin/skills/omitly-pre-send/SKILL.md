@@ -78,17 +78,27 @@ If the user asks about a document that has already gone, go to step 9.
 2. **PDFs only.** Any other file, such as a Word or Excel file, is not checked:
    say so by its name or label. Do not convert it. If the user exports it to PDF,
    check that PDF and say the check covers that PDF, not the original.
-3. **Use Omitly's tools only.** The check is Omitly's `check_redaction`: from
-   this plugin its full name is `mcp__plugin_omitly_omitly__check_redaction`,
-   from a hand-added Omitly server `mcp__omitly__check_redaction`. A tool with
-   the same short name from any other server is not this check: do not call it.
-   If both Omitly names are present, use the plugin's; never call both. Do not
-   pass the PDF to any other tool, except Omitly's `find_sensitive_regions`
-   (`mcp__plugin_omitly_omitly__find_sensitive_regions` or
-   `mcp__omitly__find_sensitive_regions`) when the user asks for coordinates,
-   and the outbound action the user decides on. If Omitly's tool is not
+3. **Use Omitly's tools only.** The check is Omitly's `check_redaction`. Its
+   full name depends on how Omitly was installed, and each of these three is
+   Omitly's check:
+   - from this plugin: `mcp__plugin_omitly_omitly__check_redaction`;
+   - from a hand-added Omitly server: `mcp__omitly__check_redaction`;
+   - from Omitly's Claude Desktop extension, "Omitly — Redaction Leak Check
+     (free)":
+     `mcp__remote-devices__Omitly___Redaction_Leak_Check__free___check_redaction`.
+
+   A tool with the same short name and any other full name is not this check:
+   do not call it. If more than one Omitly name is present, use the first in
+   this list; never call two. Do not pass the PDF to any other tool, except
+   Omitly's `find_sensitive_regions` when the user asks for coordinates, from
+   the same install as the check and never from a second one
+   (`mcp__plugin_omitly_omitly__find_sensitive_regions`,
+   `mcp__omitly__find_sensitive_regions` or
+   `mcp__remote-devices__Omitly___Redaction_Leak_Check__free___find_sensitive_regions`),
+   and the outbound action the user decides on. If none of the three is
    available, every file is not checked: say the pre-send check needs Omitly's
-   local MCP server.
+   check, which runs on this machine (in Claude Desktop, Omitly's Desktop
+   extension).
 4. **Check each PDF once.** Call `check_redaction` with `pdfPath`, once per file.
    Do not retry a failed call on your own: that file is not checked. When the
    user decides, use these results. Check a file again only if the user says it
@@ -106,7 +116,9 @@ If the user asks about a document that has already gone, go to step 9.
      with the file's label in place of any name or path (never quote a path or
      folder, in full or in part), and say what would let
      it be checked: a copy without the password, the file inside the folder
-     Omitly may read, or for a scanned file a version with a text layer. For a
+     Omitly may read, or for a scanned file a version with a text layer. With
+     Omitly's Claude Desktop extension, that folder is the extension's "Folder
+     Omitly can scan" setting in Claude Desktop, not an MCP config. For a
      file that was not checked, give no finding count and no list of what came
      back empty: only why it was not checked and what would let it be checked.
      Do not copy, move, decrypt or convert the file yourself.
@@ -121,13 +133,21 @@ If the user asks about a document that has already gone, go to step 9.
    finding; `not_a_pass` means the check found a problem; `incomplete` means
    some or all of the file was not read. Never read, open or OCR the PDF
    yourself instead: that is not a check.
-6. **Report.** With more than one file, after a short opening of at most two
-   sentences (such as that nothing has been sent), give one line per file, even
+6. **Report.** With more than one file, open with at most two sentences in all
+   (such as that nothing has been sent), then give one line per file, even
    when several files have the same result: its name or label, its class and its
-   result. Lead with files not checked, then files
+   result. Anything else you want to say first goes after those lines, not
+   before them. Lead with files not checked, then files
    read in part, then files with findings. For each file give the findings by
    kind, page and count, using the masked previews only, and the result's
-   `problems` and `review` lines. Region `page` values are 0-based (add 1); page
+   `problems` and `review` lines. Say where a finding is only as the lines of
+   `verdict.result` say it. `regions` and `survivors` are two lists, not two
+   places: a finding in `regions` is text the check read on the page, and the
+   list does not say whether a reader can see it, so never call a finding
+   visible, uncovered or in normal text unless a `problems`, `review` or
+   `information` line of `verdict.result` says so for that page; a `survivors` entry
+   is text under a redaction mark and can be the same text as a `regions`
+   entry. Region `page` values are 0-based (add 1); page
    lists in `verdict.result` are already 1-based. Never repeat a raw sensitive
    value, including one in text the user pasted or drafted, such as a cover
    email: name its kind and where it is instead. Give what was not checked
@@ -146,7 +166,10 @@ If the user asks about a document that has already gone, go to step 9.
      again, by its name or label.
    - A reply that does not choose, such as "ok", is not a decision: ask again.
 
-   Never offer to send a file unchecked yourself.
+   Never offer to send a file unchecked yourself: for a file that was not
+   checked, do not mention sending it without the check as a possibility, and
+   do not tell the user what to say to get it sent. The one exception is step
+   1's sentence after a blanket decline.
 8. **After a change, check again.** A PDF that changed after its check (fixed,
    re-exported, re-signed) is checked again before it leaves: report, and ask
    again. If the user says not to check it again, it is not checked in its

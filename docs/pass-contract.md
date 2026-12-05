@@ -563,6 +563,8 @@ value stays in `structuredContent`. The values:
   structured only. The dumps are gone.
 - **The proposal `note`**: structured only.
 
+Errata (omitly#2067): on the Claude Desktop extension, `offPage[].source` is the category and `coverage.notScanned` holds the fixed labels, not the raw engine values.
+
 Today the masked previews are `•` plus up to four digits from the engine (native.json:335). They
 are engine-made, not raw file strings, and stay as they are.
 

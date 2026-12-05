@@ -67,8 +67,10 @@ check.
    run `find_sensitive_regions` on the same file unless the user wants
    coordinates.
 6. **Respect the allowed directory.** If a path is refused as outside the allowed
-   directory, tell the user to move the file there or change `OMITLY_ALLOWED_DIR`
-   in their MCP config. Do not copy the file yourself.
+   directory, tell the user to move the file there or choose another folder.
+   With Omitly's Claude Desktop extension, the folder is the extension's 'Folder
+   Omitly can scan' setting in Claude Desktop, not an MCP config. Otherwise,
+   change `OMITLY_ALLOWED_DIR` in their MCP config. Do not copy the file yourself.
 7. **A removal tool that says "Nothing was removed" means nothing was removed.**
    Relay its text to the user as written (it says whether to open Omitly or where
    to switch on "Accept proposals in Omitly"), do not retry, and do not try

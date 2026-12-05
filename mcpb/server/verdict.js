@@ -9,10 +9,16 @@
  * whole file. Findings -> Needs Review (not blocking); unread or unknown coverage -> Cannot Verify;
  * any other verdict is returned as the engine sent it. An embedded report's own positive verdict
  * ("Safe to Send", "all redactions verified") is reworded beside a verdict that is not Safe to Send.
+ *
+ * omitly#2067: the structured result of a completed check (`structuredCheck`, at the end of this
+ * file) is built here too, beside the safe-copy helpers it shares with the text. It lives in this
+ * module rather than a new one on purpose: the public mirror's server is assembled from the files
+ * git tracks (scripts/mirror-overlay.test.mjs walks what index.js requires), so a new file would
+ * not be there until it is committed.
  */
 "use strict";
 
-const { parseScanReply, unusableReplyMessage } = require("./replies.js");
+const { parseScanReply, unusableReplyMessage, disclosureLabel } = require("./replies.js");
 
 const VISIBLE_TEXT_INFO_PREFIX = "Sensitive-looking text is visible";
 const VISIBLE_SENSITIVE_SUMMARY = "Sensitive-looking text is visible in this file. Review it before sending.";
@@ -205,6 +211,148 @@ function engineLine(s) {
   return ENGINE_COPY_NEGATIONS.some((e) => t.toLowerCase() === e.sentence) ? t : safeText(t);
 }
 
+// ---------------------------------------------------------------------------------------------------
+// omitly#2067: the structured result of a completed check — the full server's `checkRedactionOutputSchema` shape
+// ---------------------------------------------------------------------------------------------------
+
+/** Contract §6.4: an off-page finding's source is shown as its category, never the raw value. */
+const sourceCategory = (source) => {
+  // errata G5 (src/index.ts `sourceCategory`): the engine's real sources, by their prefix before ":".
+  const head = typeof source === "string" ? source.split(":")[0] : "";
+  const map = { "prior-revision": "revision", "form-field": "form", "form-xobject": "form-xobject", annotation: "annotation", metadata: "metadata", attachment: "attachment" };
+  return Object.prototype.hasOwnProperty.call(map, head) ? map[head] : "other";
+};
+
+/** The closed set `decisionChannel` may hold (`DECISION_CHANNELS` in src/seal.ts). */
+const DECISION_CHANNELS = ["human-desktop", "mcp-agent", "cli", "none"];
+
+/** One check line in the output form (`checkItemSchema` in src/index.ts): its text, and its page list only when it has one. */
+function outputItem(i) {
+  const out = { text: i.text };
+  if (Array.isArray(i.pages)) out.pages = [...i.pages];
+  return out;
+}
+
+/** A region or a survivor in the output form (`toOutputRegion` in src/index.ts): the seven known fields and no other. `preview` is the
+ *  engine's MASKED preview as the engine sent it (the full server's structured result keeps it raw; the text's `textRegion` sanitises it). */
+function outputRegion(r) {
+  return { page: r.page, x: r.x, y: r.y, width: r.width, height: r.height, kind: r.kind, preview: r.preview };
+}
+
+/** The check verdict in the output form of the full server (`toOutputVerdict` in src/index.ts, `checkVerdictOutputSchema`): the known
+ *  fields only — the engine's `report`, `canWrite` and `producer` never leave — with the lines as the engine wrote them (the text's
+ *  `engineLine` sanitises them; `structuredContent` keeps them raw, as the full server's does). `decisionChannel` is read from its closed
+ *  set; anything else reads as "none sent" (null), as an older engine's reply does. */
+function outputVerdict(v) {
+  const r = v.result && typeof v.result === "object" ? v.result : null;
+  return {
+    verdict: v.verdict,
+    blocking: v.blocking,
+    result: r && {
+      state: r.state,
+      blocking: r.blocking,
+      summary: r.summary,
+      pagesTotal: r.pagesTotal,
+      pagesRead: r.pagesRead,
+      checked: list(r.checked).map(outputItem),
+      notChecked: list(r.notChecked).map(outputItem),
+      problems: list(r.problems).map(outputItem),
+      review: list(r.review).map(outputItem),
+      information: list(r.information).map(outputItem),
+      decisions: list(r.decisions).map(outputItem),
+      reasons: list(r.reasons).map(outputItem),
+      checkedAt: r.checkedAt,
+      omitlyVersion: r.omitlyVersion,
+      sha256: r.sha256,
+      sizeBytes: r.sizeBytes,
+      decisionChannel: DECISION_CHANNELS.includes(r.decisionChannel) ? r.decisionChannel : null,
+    },
+    reason_code: v.reason_code ?? null,
+  };
+}
+
+/**
+ * omitly#2067: the structured result of a COMPLETED check, for `check_redaction` — the keys, types and meanings of the full server's
+ * `checkRedactionOutputSchema` (src/index.ts `buildCheckResult`), built from what the check pipeline (index.js `runCheckPipeline`) already
+ * computed. Output only: it decides nothing — `outcome` is the issuer's value as it stands, `scanComplete` is the scan's own fact, and
+ * `verdict` is the verdict the text prints. Every field is copied by allowlist; an engine reply is never spread.
+ *
+ * Two fields carry LESS than the full server's result does, and on purpose. This bundle's text never prints a file-derived string, and its
+ * structured result does not either (issue #2058 questions the full server's raw values):
+ *  - `offPage[].source` is the finding's CATEGORY (the part of the source before ":"), the value the text shows — never the raw
+ *    `attachment:{name}` / `metadata:{key}`.
+ *  - `coverage.notScanned` holds the fixed label of each not-scanned line (replies.js `disclosureLabel`), the very list the text prints —
+ *    never the engine's own line, which can carry an attachment's name, a font's name or an error.
+ * `regions`, `survivors` and `offPage` keep the engine's MASKED previews as sent (the full server's structured result does the same), and the
+ * verdict's lines are the engine's own copy, as the full server's structured result keeps it (the text sanitises both).
+ *
+ * The bundle does not run the plugin's strict `checkResultEngineSchema` over the verdict (line length, control characters, formats), because
+ * the real wasm does not send such replies. An unknown `decisionChannel` reads as null here, where the plugin would refuse the result.
+ */
+function structuredCheck(p) {
+  const { res, issued, verdict, complete } = p;
+  const regions = list(res.regions);
+  const survivors = list(res.survivors);
+  const offPage = list(res.off_page);
+  const cov = res.coverage || {};
+  const total = res.total_findings;
+  const pagesFailed = list(cov.pages_failed);
+  const byKind = new Map();
+  for (const r of [...regions, ...survivors, ...offPage]) byKind.set(r.kind, (byKind.get(r.kind) ?? 0) + 1);
+  return {
+    scanComplete: complete,
+    clean: total === 0,
+    totalFindings: total,
+    byKind: Object.fromEntries(byKind),
+    regions: regions.map(outputRegion),
+    survivors: survivors.map(outputRegion),
+    offPage: offPage.map((f) => ({ source: sourceCategory(f.source), kind: f.kind, preview: f.preview })),
+    coverage: {
+      pagesScanned: typeof cov.pages_scanned === "number" ? cov.pages_scanned : null,
+      pagesTotal: typeof cov.pages_total === "number" ? cov.pages_total : null,
+      notScanned: [...new Set([...list(cov.not_scanned).map(disclosureLabel), ...(pagesFailed.length ? [`${pagesFailed.length} page(s) that could not be parsed`] : [])])],
+      priorRevisionsScanned: !!cov.prior_revisions_scanned,
+      metadataScanned: !!cov.metadata_scanned,
+      acroformScanned: !!cov.acroform_scanned,
+      attachmentsScanned: !!cov.attachments_scanned,
+      formXobjectsScanned: cov.form_xobjects_scanned ?? 0,
+      annotationAppearancesScanned: cov.annotation_appearances_scanned ?? 0,
+      pagesFailedCount: pagesFailed.length,
+    },
+    verdict: outputVerdict(verdict),
+    outcome: issued.outcome,
+    // The free-tier mark: this bundle has no native engine, so the full server's pipeline (`!ENGINE_BIN` there) sets it on every result too.
+    evaluation: true,
+  };
+}
+
+/**
+ * The plugin's last line for that result (`superRefine` on `checkRedactionOutputSchema` in src/index.ts), as one pure rule over the structured
+ * result: the reason it is refused, or null when it stands. `check_redaction` returns the refusal instead of a result that contradicts itself,
+ * so no path can hand out a pass together with what denies it:
+ *  (a) Safe to Send in `verdict.verdict` beside anything that denies a pass: `!clean`, a finding counted, a finding listed (a region, a
+ *      survivor, an off-page finding), or a scan that did not read everything;
+ *  (b) `outcome` and `verdict.verdict` disagreeing about whether this is a pass;
+ *  (c) survivors (text confirmed under a redaction mark) beside an outcome other than `not_a_pass`.
+ * The plugin's other check there, `parseCheckVerdict` over the verdict, is not repeated here: the bundle has already run its own
+ * (replies.js) on the engine's reply in index.js `runWasmCheck`, and a reply that failed it never reached the pipeline.
+ */
+function structuredViolation(s) {
+  const survivors = list(s.survivors).length;
+  const listed = list(s.regions).length + survivors + list(s.offPage).length;
+  const saysPass = s.verdict.verdict === "safe_to_send";
+  if ((!s.clean || s.totalFindings > 0 || listed > 0 || !s.scanComplete) && saysPass) {
+    return "a result with findings, or from a scan that did not read everything, cannot carry Safe to Send";
+  }
+  if ((s.outcome === "safe_to_send") !== saysPass) return "outcome and verdict.verdict disagree about a pass";
+  if (survivors > 0 && s.outcome !== "not_a_pass") return "text confirmed under a redaction mark is not a pass";
+  return null;
+}
+
+/** The fixed refusal `check_redaction` returns for a result `structuredViolation` refuses: neither the reason nor any engine string is put
+ *  into a text. */
+const CONTRADICTORY_RESULT = "Omitly could not check this file: its result contradicted itself, so it is not a pass. Run the check again.";
+
 module.exports = {
   safeText,
   foldText,
@@ -213,6 +361,10 @@ module.exports = {
   textOffPage,
   engineLine,
   ENGINE_COPY_NEGATIONS,
+  sourceCategory,
+  structuredCheck,
+  structuredViolation,
+  CONTRADICTORY_RESULT,
   applyScanToVerdict,
   legsDisagree,
   reconcileVerdict,

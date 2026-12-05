@@ -32,7 +32,7 @@ const { z } = require("zod");
 const { allowedRoot, readConfinedInput } = require("./paths.js");
 const { CHECK_NOTICE, FIND_NOTICE } = require("./usage.js");
 const { createHash } = require("node:crypto");
-const { applyScanToVerdict, reconcileVerdict, safeText, textRegions, textOffPage, engineLine, passSummary } = require("./verdict.js");
+const { applyScanToVerdict, reconcileVerdict, safeText, textRegions, textOffPage, engineLine, passSummary, sourceCategory, structuredCheck, structuredViolation, CONTRADICTORY_RESULT } = require("./verdict.js");
 const { parseScanReply, parseLocateReply, parseCheckVerdict, scanLegOf, checkLegOf, disclosureLabel, unusableReplyMessage, incompleteLine } = require("./replies.js");
 const { passOutcome, capped, isFailure, WHY, BENIGN_DISCLOSURES } = require("./outcome.js");
 
@@ -180,14 +180,6 @@ function runCheckPipeline(bytes) {
   const verdict = reconcileVerdict(applyScanToVerdict(engineVerdict, facts), issued);
   return { ok: true, issued, engineVerdict, verdict, res, parsed, complete, facts };
 }
-
-/** Contract §6.4: an off-page finding's source is shown as its category, never the raw value. */
-const sourceCategory = (source) => {
-  // errata G5 (src/index.ts `sourceCategory`): the engine's real sources, by their prefix before ":".
-  const head = typeof source === "string" ? source.split(":")[0] : "";
-  const map = { "prior-revision": "revision", "form-field": "form", "form-xobject": "form-xobject", annotation: "annotation", metadata: "metadata", attachment: "attachment" };
-  return Object.prototype.hasOwnProperty.call(map, head) ? map[head] : "other";
-};
 
 /** The text of a completed check pipeline (check_redaction and the re-scan). */
 function renderCheck(p, pdfPath) {
@@ -390,7 +382,15 @@ function buildServer() {
         if (!p.ok) return { content: [{ type: "text", text: p.text }], isError: true };
         // omitly#1857/#1864 + contract §3: a COMPLETED check is not an error, whatever it found: the text opens with NOT A PASS and
         // `structuredContent.outcome` carries the verdict. A row-0 case (the check did not run, a contradiction, a digest mismatch) is `isError: true`, text only.
-        return { content: [{ type: "text", text: renderCheck(p, pdfPath) }], structuredContent: { outcome: p.issued.outcome }, isError: false };
+        // omitly#2067: the structured result is the full server's (`checkRedactionOutputSchema` in ../../src/index.ts), built from what the pipeline
+        // already computed — scanComplete, clean, totalFindings, byKind, regions, survivors, offPage, coverage, verdict, outcome and evaluation —
+        // because the pre-send skill reads those fields and reads a missing one as "not checked". `outcome` is the same issued value as before.
+        const structured = structuredCheck(p);
+        // The plugin's last line (the `superRefine` on that schema, verdict.js `structuredViolation`): a result that contradicts itself is
+        // refused like any other bad output — isError, the one fixed sentence, no structuredContent, and neither the reason nor an engine
+        // string in the text. A consistent pipeline never trips it: it is here so no path can return Safe to Send with what denies it.
+        if (structuredViolation(structured)) return { content: [{ type: "text", text: CONTRADICTORY_RESULT }], isError: true };
+        return { content: [{ type: "text", text: renderCheck(p, pdfPath) }], structuredContent: structured, isError: false };
       } catch (e) {
         return { content: [{ type: "text", text: `Could not audit: ${safeText(e.message)}` }], isError: true };
       }
