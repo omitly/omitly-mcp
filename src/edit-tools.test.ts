@@ -6,7 +6,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
+import osModule from "node:os";
 import * as path from "node:path";
 import { PDFBool, PDFDocument, PDFName, PDFNumber, PDFString } from "pdf-lib";
 import { childEnvironment, foldedSameDir, isHiddenRelative, outputNameRefusal, rootNeedsExplicitDir, statSameDir } from "./edit-tools.js";
@@ -496,4 +498,126 @@ test("a symlink: an input link out of the root is refused; an output that is a l
     assert.match(textOf(r), /refusing to write through a symlink/);
   });
   assert.deepEqual(ls(outside), ["secret.pdf"], "nothing was created through the link");
+});
+
+// ---------------------------------------------------------------------------
+// omitly#2075: a leading `~` in a model-supplied path, through `confineNewPdf` and the tools (rows 13 to 13d).
+// `confineNewPdf` is a closure inside `registerEditTools`, so each row drives it through `extract_pages`, whose
+// `outputPath` goes straight to it. The server runs in this process, so the home folder is a temporary one, set by
+// replacing `os.homedir` for the duration of the call.
+// ---------------------------------------------------------------------------
+
+function withHome<T>(homedir: string | (() => string), body: () => Promise<T>): Promise<T> {
+  const original = osModule.homedir;
+  osModule.homedir = typeof homedir === "function" ? homedir : () => homedir;
+  syncBuiltinESMExports();
+  return body().finally(() => {
+    osModule.homedir = original;
+    syncBuiltinESMExports();
+  });
+}
+
+/** A real temporary home (named so that it can never pass the `.pdf` name rule) with a `Documents` folder as the allowed root. */
+function makeHomeWithDocuments(): { home: string; root: string } {
+  const home = tempRoot("omitly-home-2075-");
+  const root = path.join(home, "Documents");
+  mkdirSync(root);
+  return { home, root };
+}
+
+const extract = (outputPath: string, pdfPath = "a.pdf") => ({ pdfPath, pages: [1], outputPath });
+
+test("2075 row 13: ~ and ~/x/.. as an output are judged by the name rule on the expanded path", async () => {
+  const { home, root } = makeHomeWithDocuments();
+  put(root, "a.pdf", await makeDoc("A", 2));
+  await withHome(home, () =>
+    withEditClient(root, {}, async (call) => {
+      await refused(call, "extract_pages", extract("~"), messageFor("not_pdf_name"));
+      await refused(call, "extract_pages", extract("~/x/.."), messageFor("not_pdf_name"));
+    }),
+  );
+  assert.deepEqual(ls(root), ["a.pdf"], "nothing was written");
+});
+
+test("2075 row 13b: ~/Documents/out.pdf is written at exactly the home path; out.txt is refused by name", async () => {
+  const { home, root } = makeHomeWithDocuments();
+  put(root, "a.pdf", await makeDoc("A", 2));
+  await withHome(home, () =>
+    withEditClient(root, {}, async (call) => {
+      const r = await call("extract_pages", extract("~/Documents/out.pdf"));
+      assert.ok(!r.isError, textOf(r));
+      assert.equal(r.structuredContent.outputPath, path.join(home, "Documents", "out.pdf"));
+      await refused(call, "extract_pages", extract("~/Documents/out.txt"), messageFor("not_pdf_name"));
+    }),
+  );
+  assert.deepEqual(ls(root), ["a.pdf", "out.pdf"]);
+});
+
+test("2075 row 13c: the name rule judges the expanded path (a root named book.pdf must not lend its name to ~/..)", async () => {
+  // The allowed root is a folder NAMED `book.pdf`, and home is <root>/users/a. `~/..` is <root>/users: the name judged is `users`.
+  const base = tempRoot("omitly-2075-13c-");
+  const root = path.join(base, "book.pdf");
+  const home = path.join(root, "users", "a");
+  mkdirSync(home, { recursive: true });
+  put(root, "a.pdf", await makeDoc("A", 2));
+  await withHome(home, () =>
+    withEditClient(root, {}, async (call) => {
+      // With the line reverted the name rule would judge `book.pdf` (resolve(root, "~/..") is the root), pass it, and
+      // the refusal would come from confineOutput ("refusing to overwrite existing file") instead.
+      await refused(call, "extract_pages", extract("~/.."), messageFor("not_pdf_name"));
+    }),
+  );
+});
+
+test("2075 row 13d: a path with no ~ reads exactly as before (sub/out.pdf is written; ../out.pdf is outside)", async () => {
+  const { home, root } = makeHomeWithDocuments();
+  mkdirSync(path.join(root, "sub"));
+  put(root, "a.pdf", await makeDoc("A", 2));
+  let asked = 0;
+  await withHome(
+    () => {
+      asked += 1;
+      return home;
+    },
+    () =>
+      withEditClient(root, {}, async (call) => {
+        const r = await call("extract_pages", extract("sub/out.pdf"));
+        assert.ok(!r.isError, textOf(r));
+        assert.equal(r.structuredContent.outputPath, path.join(root, "sub", "out.pdf"));
+        await refused(
+          call,
+          "extract_pages",
+          extract("../out.pdf"),
+          `output path "../out.pdf" is outside the allowed directory (${root}). ` +
+            `This server only touches files under that directory; set OMITLY_ALLOWED_DIR in the MCP config to change it.`,
+        );
+      }),
+  );
+  assert.equal(asked, 0, "the home folder is not asked for when the path has no leading ~");
+});
+
+test("2075: a ~ in an input path works through the tools; a home that cannot be determined reaches the caller as D3's message", async () => {
+  const { home, root } = makeHomeWithDocuments();
+  put(root, "a.pdf", await makeDoc("A", 3));
+  await withHome(home, () =>
+    withEditClient(root, {}, async (call) => {
+      const r = await call("pdf_info", { pdfPath: "~/Documents/a.pdf" });
+      assert.ok(!r.isError, textOf(r));
+      assert.equal(r.structuredContent.pageCount, 3);
+      await refused(call, "pdf_info", { pdfPath: "~/Documents/absent.pdf" }, "input file not found: ~/Documents/absent.pdf");
+    }),
+  );
+  const d3 = (typed: string) => `cannot expand "~" in "${typed}": the home folder could not be determined. Give the full path.`;
+  await withHome(
+    () => {
+      throw new Error("no home");
+    },
+    () =>
+      withEditClient(root, {}, async (call) => {
+        await refused(call, "pdf_info", { pdfPath: "~/a.pdf" }, d3("~/a.pdf"));
+        // The output path is judged first by the name rule, which needs the expanded path: the same message, not "failed".
+        await refused(call, "extract_pages", extract("~/out.pdf"), d3("~/out.pdf"));
+        await refused(call, "split_pdf", { pdfPath: "a.pdf", ranges: [[1]], outputDir: "~/parts", prefix: "p" }, d3("~/parts"));
+      }),
+  );
 });

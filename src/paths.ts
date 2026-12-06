@@ -18,6 +18,13 @@
  * symlinks included — the model is told to pick a fresh name instead. These are
  * guardrails against confused-deputy mistakes, not a sandbox for a hostile
  * local user (they own the machine; see docs/THREAT-MODEL.md).
+ *
+ * A model-supplied path that is exactly `~`, or starts with `~/` (on Windows also `~\`), means the user's
+ * home folder (omitly#2075): `expandHome` replaces that leading `~` first in `confineInput`, `confineOutput`
+ * and `confineDir`, so the result goes through exactly the checks a full path does. `~name`, `$HOME` and other
+ * variables are not expanded. There is no literal fallback: `~/x.pdf` never reads `<root>/~/x.pdf`. If the
+ * home folder cannot be determined the call is refused. Messages quote the path as the model typed it.
+ * (The OMITLY_ALLOWED_DIR setting has its own, separate rule: `configuredAllowedDir`.)
  */
 import { lstatSync, realpathSync, statSync, type Stats } from "node:fs";
 import * as os from "node:os";
@@ -174,6 +181,36 @@ function within(root: string, target: string): boolean {
   return rel !== ".." && !rel.startsWith(".." + path.sep);
 }
 
+/** The part of `p` after a leading home marker, or null when `p` has none. */
+export function homeRelative(p: string, platform: string = process.platform): string | null {
+  if (p === "~") return "";
+  if (p.startsWith("~/")) return p.slice(1);
+  if (platform === "win32" && p.startsWith("~\\")) return p.slice(1);
+  return null;
+}
+
+/** `p` with a leading home marker replaced by the user's home folder (resolved through symlinks, like
+ *  the allowed root). Throws, and never falls back to the literal reading, when home cannot be determined. */
+export function expandHome(
+  p: string,
+  homedir: () => string = os.homedir,
+  platform: string = process.platform,
+): string {
+  const rest = homeRelative(p, platform);
+  if (rest === null) return p;
+  let home: string;
+  try {
+    home = homedir();
+    if (typeof home !== "string" || home === "" || !path.isAbsolute(home)) throw new Error("unusable");
+    home = realpathSync(home);
+  } catch {
+    throw new Error(
+      `cannot expand "~" in "${p}": the home folder could not be determined. Give the full path.`,
+    );
+  }
+  return path.join(home, rest);
+}
+
 function refusal(what: string, p: string, root: string): Error {
   return new Error(
     `${what} "${p}" is outside the allowed directory (${root}). ` +
@@ -192,7 +229,8 @@ export function confineInput(p: string, root: string): string {
   // path gets "not found": the difference is a filesystem-existence oracle
   // for arbitrary paths outside the root. Refusing here, before any lookup,
   // means both cases short-circuit identically for anything outside root.
-  const resolved = path.resolve(root, p);
+  // omitly#2075: a leading `~` means the home folder; expand it first. `p` stays the typed string for messages.
+  const resolved = path.resolve(root, expandHome(p));
   if (!within(root, resolved)) throw refusal("input path", p, root);
   let real: string;
   try {
@@ -215,7 +253,7 @@ export function confineInput(p: string, root: string): string {
  *  filesystem is touched, so a path outside the root gets the same answer whether
  *  or not it exists (no existence oracle). Returns the resolved real path. */
 export function confineDir(p: string, root: string): string {
-  const resolved = path.resolve(root, p);
+  const resolved = path.resolve(root, expandHome(p));
   if (resolved !== root && !within(root, resolved)) throw refusal("output folder", p, root);
   let real: string;
   try {
@@ -240,7 +278,7 @@ export function confineDir(p: string, root: string): string {
  *  (never silently overwrite — ask the model to pick a fresh name). Returns
  *  the resolved path to hand to the engine. */
 export function confineOutput(p: string, root: string): string {
-  const resolved = path.resolve(root, p);
+  const resolved = path.resolve(root, expandHome(p));
   // Containment of the RAW resolved path first, before the filesystem is touched
   // (as confineInput / confineDir do): otherwise "outside the allowed directory"
   // vs "output directory not found" tells the caller which folders exist anywhere

@@ -17,10 +17,19 @@
  *
  * Checks resolve symlinks (realpath) before comparing, so a link inside the
  * root that points outside it is rejected.
+ *
+ * A path that is exactly `~`, or starts with `~/` (on Windows also `~\`), means
+ * the user's home folder (omitly#2075): `expandHome` replaces that leading `~`
+ * before the first containment check, so the result goes through exactly the
+ * checks a full path does. `~name`, `$HOME` and other variables are not expanded.
+ * There is no literal fallback: `~/x.pdf` never reads `<root>/~/x.pdf`. If the
+ * home folder cannot be determined the call is refused. Messages quote the path
+ * as the model typed it.
  */
 "use strict";
 
 const { existsSync, readFileSync, realpathSync, statSync } = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 /**
@@ -60,11 +69,42 @@ function within(root, target) {
   return rel !== ".." && !rel.startsWith(".." + path.sep);
 }
 
+/** The part of `p` after a leading home marker, or null when `p` has none. */
+function homeRelative(p, platform = process.platform) {
+  if (p === "~") return "";
+  if (p.startsWith("~/")) return p.slice(1);
+  if (platform === "win32" && p.startsWith("~\\")) return p.slice(1);
+  return null;
+}
+
+/** `p` with a leading home marker replaced by the user's home folder (resolved through symlinks, like
+ *  the allowed root). Throws, and never falls back to the literal reading, when home cannot be determined. */
+function expandHome(p, homedir = os.homedir, platform = process.platform) {
+  const rest = homeRelative(p, platform);
+  if (rest === null) return p;
+  let home;
+  try {
+    home = homedir();
+    if (typeof home !== "string" || home === "" || !path.isAbsolute(home)) throw new Error("unusable");
+    home = realpathSync(home);
+  } catch {
+    throw new Error(
+      `cannot expand "~" in "${p}": the home folder could not be determined. Give the full path.`,
+    );
+  }
+  return path.join(home, rest);
+}
+
 function refusal(what, p, root) {
+  // omitly#2071: on Claude Desktop there is no MCP config the user edits — the folder is the
+  // extension's own setting, titled "Folder Omitly can scan" (manifest.json
+  // `user_config.allowed_dir`, passed to the server as OMITLY_ALLOWED_DIR). The refusal names that
+  // setting, never the env var or an MCP config. The FIRST SENTENCE is matched by readers
+  // (scripts/pre-send-eval, the parity tests): keep it word for word.
   return new Error(
     `${what} "${p}" is outside the allowed directory (${root}). ` +
-      `This server only reads files under that directory; ` +
-      `set OMITLY_ALLOWED_DIR in the MCP config to change it.`,
+      `Omitly only reads files in that folder: move the file into it, or change the extension's ` +
+      `"Folder Omitly can scan" setting in Claude Desktop.`,
   );
 }
 
@@ -78,7 +118,9 @@ function confineInput(p, root) {
   // path gets "not found": that difference is a filesystem-existence oracle
   // for arbitrary paths outside the root. Refusing here means both cases
   // short-circuit identically for anything outside root.
-  const resolved = path.resolve(root, p);
+  // omitly#2075: a leading `~` means the home folder; expand it first, then check as for any path.
+  // `p` stays the string the model typed, for every message.
+  const resolved = path.resolve(root, expandHome(p));
   if (!within(root, resolved)) throw refusal("input path", p, root);
   let real;
   try {
@@ -129,6 +171,8 @@ function isPdfMagic(bytes) {
 module.exports = {
   allowedRoot,
   confineInput,
+  expandHome,
+  homeRelative,
   readConfinedInput,
   within,
   existsSync,

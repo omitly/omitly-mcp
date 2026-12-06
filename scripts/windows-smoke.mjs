@@ -10,9 +10,10 @@
 // What it proves on Windows, through the real bin over stdio: the five page tools register, pdf_info and
 // merge_pdfs work on two generated PDFs (so the child process starts with its stripped environment and
 // the output is placed), an existing output is never overwritten, and Windows device and stream names
-// are refused.
+// are refused. Last, omitly#2075: a path typed with `~\` or `~/` means the home folder (USERPROFILE here), and gives
+// the same answer as the plain relative name.
 import assert from "node:assert/strict";
-import { mkdtempSync, existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,10 +25,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.join(here, "dist", "index.js");
 const work = realpathSync(mkdtempSync(path.join(tmpdir(), "omitly-win-smoke-")));
 
-async function makePdf(name, pages) {
+async function makePdf(name, pages, dir = work) {
   const doc = await PDFDocument.create();
   for (let i = 0; i < pages; i++) doc.addPage([200 + i, 300]);
-  writeFileSync(path.join(work, name), await doc.save());
+  writeFileSync(path.join(dir, name), await doc.save());
 }
 const text = (r) => (r.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("\n");
 
@@ -69,6 +70,38 @@ try {
   const fresh = await client.callTool({ name: "extract_pages", arguments: { pdfPath: "b.pdf", pages: [3, 1], outputPath: "e.pdf" } });
   assert.ok(!fresh.isError, text(fresh));
   assert.deepEqual(fresh.structuredContent.sourcePages, [3, 1]);
+
+  // omitly#2075: a second server, with the home folder (USERPROFILE) set to the work folder and the allowed folder
+  // `<work>\docs`, which holds a real `a.pdf` of its own (4 pages, where the one in the work folder has 2).
+  const docs = path.join(work, "docs");
+  mkdirSync(docs);
+  await makePdf("a.pdf", 4, docs);
+  const tildeTransport = new StdioClientTransport({
+    command: process.execPath,
+    args: [bin],
+    env: {
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      USERPROFILE: work,
+      OMITLY_ALLOWED_DIR: docs,
+    },
+    stderr: "inherit",
+  });
+  const tildeClient = new Client({ name: "windows-smoke-tilde", version: "0.0.0" });
+  try {
+    await tildeClient.connect(tildeTransport);
+    const results = [];
+    for (const pdfPath of ["~\\docs\\a.pdf", "~/docs/a.pdf", "a.pdf"]) {
+      const r = await tildeClient.callTool({ name: "pdf_info", arguments: { pdfPath } });
+      assert.ok(!r.isError, `${pdfPath}: ${text(r)}`);
+      // Asserted before the results are compared, so three identical errors, or three reads of the wrong file, cannot pass.
+      assert.equal(r.structuredContent.pageCount, 4, `${pdfPath} reads the 4-page file in the docs folder`);
+      results.push(r.structuredContent);
+    }
+    assert.deepEqual(results[0], results[2], "~\\docs\\a.pdf gives the same result as a.pdf");
+    assert.deepEqual(results[1], results[2], "~/docs/a.pdf gives the same result as a.pdf");
+  } finally {
+    await tildeClient.close().catch(() => {});
+  }
   console.log("windows smoke: ok");
 } catch (e) {
   failed = true;

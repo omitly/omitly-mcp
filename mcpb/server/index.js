@@ -32,7 +32,7 @@ const { z } = require("zod");
 const { allowedRoot, readConfinedInput } = require("./paths.js");
 const { CHECK_NOTICE, FIND_NOTICE } = require("./usage.js");
 const { createHash } = require("node:crypto");
-const { applyScanToVerdict, reconcileVerdict, safeText, textRegions, textOffPage, engineLine, passSummary, sourceCategory, structuredCheck, structuredViolation, CONTRADICTORY_RESULT } = require("./verdict.js");
+const { applyScanToVerdict, reconcileVerdict, safeText, textRegions, textOffPage, engineLine, passSummary, sourceCategory, structuredCheck, structuredVerify, structuredViolation, CONTRADICTORY_RESULT } = require("./verdict.js");
 const { parseScanReply, parseLocateReply, parseCheckVerdict, scanLegOf, checkLegOf, disclosureLabel, unusableReplyMessage, incompleteLine } = require("./replies.js");
 const { passOutcome, capped, isFailure, WHY, BENIGN_DISCLOSURES } = require("./outcome.js");
 
@@ -328,7 +328,12 @@ function buildServer() {
         "recoverable remains. This bundle has no native engine or redaction " +
         "sidecar, so it always runs a general re-scan of the whole file (not the " +
         "sidecar-scoped re-check the full omitly-mcp/desktop app can do) — a " +
-        "good-faith re-check, not a certificate. Works offline; nothing is uploaded.",
+        "good-faith re-check, not a certificate. Works offline; nothing is uploaded. " +
+        "The structured result carries `outcome` (the one verdict field, as on check_redaction: " +
+        "`safe_to_send` only when the engine's check passed, the scan read the whole file and found nothing), " +
+        "`mode` (always \"rescan\" on this bundle — there is no sidecar), `scanComplete`, `clean`, " +
+        "`totalFindings` and `findings` — every region, survivor and off-page finding, each tagged with the list it came from. " +
+        "A completed re-scan is isError false whatever it found: read the first line and `outcome`. isError true means the re-scan could not run.",
       inputSchema: z.object({
         pdfPath: z.string().describe("absolute path to the redacted PDF to verify"),
       }),
@@ -339,7 +344,14 @@ function buildServer() {
         // Contract §3.3: the re-scan runs the same check pipeline as check_redaction, because a clean scan does not make a file safe to send.
         const p = runCheckPipeline(readConfinedInput(pdfPath, ROOT));
         if (!p.ok) return { content: [{ type: "text", text: p.text }], isError: true };
-        return { content: [{ type: "text", text: renderCheck(p) }], structuredContent: { outcome: p.issued.outcome }, isError: false };
+        // omitly#2069: the structured result is the full server's (`verifyRedactionOutputSchema` in ../../src/index.ts) in its re-scan mode —
+        // this bundle has no native engine and no sidecar, so it is always `mode: "rescan"` — built by verdict.js `structuredVerify` from
+        // what the pipeline already computed: outcome, scanComplete, clean, totalFindings, findings (each finding tagged with the list it
+        // came from) and verdict. The same last line as check_redaction: a result that contradicts itself is refused like any other bad
+        // output — isError, the one fixed sentence, no structuredContent. A consistent pipeline never trips it.
+        const structured = structuredVerify(p);
+        if (structuredViolation(structured)) return { content: [{ type: "text", text: CONTRADICTORY_RESULT }], isError: true };
+        return { content: [{ type: "text", text: renderCheck(p) }], structuredContent: structured, isError: false };
       } catch (e) {
         return { content: [{ type: "text", text: `Could not verify: ${safeText(e.message)}` }], isError: true };
       }

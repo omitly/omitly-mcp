@@ -11,10 +11,12 @@
  * ("Safe to Send", "all redactions verified") is reworded beside a verdict that is not Safe to Send.
  *
  * omitly#2067: the structured result of a completed check (`structuredCheck`, at the end of this
- * file) is built here too, beside the safe-copy helpers it shares with the text. It lives in this
- * module rather than a new one on purpose: the public mirror's server is assembled from the files
- * git tracks (scripts/mirror-overlay.test.mjs walks what index.js requires), so a new file would
- * not be there until it is committed.
+ * file) is built here too, beside the safe-copy helpers it shares with the text — and since
+ * omitly#2069 so is verify_redaction's re-scan result (`structuredVerify`), which reads the same
+ * pipeline's facts and shares `structuredViolation`, the self-contradiction guard, with the check.
+ * They live in this module rather than a new one on purpose: the public mirror's server is
+ * assembled from the files git tracks (scripts/mirror-overlay.test.mjs walks what index.js
+ * requires), so a new file would not be there until it is committed.
  */
 "use strict";
 
@@ -327,25 +329,59 @@ function structuredCheck(p) {
 }
 
 /**
+ * omitly#2069: the structured result of a COMPLETED re-scan, for `verify_redaction` — the keys, types and meanings of the full server's
+ * `verifyRedactionOutputSchema` (src/index.ts) in its re-scan mode (the plugin's `mode: "rescan"` arm, `scanFindings` there), built from
+ * what the check pipeline (index.js `runCheckPipeline`) already computed. This bundle has no native engine and no sidecar, so it is always
+ * the re-scan: `mode` is "rescan" and there is no `sidecar` field. `findings` is everything `totalFindings` counts — every region, survivor
+ * and off-page finding, each tagged with the list it came from (`where`). One field carries LESS than the full server's result does, on
+ * purpose and as on `structuredCheck` (issue #2058): an off-page finding's `source` is its CATEGORY (`sourceCategory`), the value the text
+ * shows — never the raw `attachment:{name}` / `metadata:{key}`. Previews stay the engine's MASKED previews as sent, and `verdict` is the
+ * same `outputVerdict(verdict)` value `structuredCheck` builds. Output only: it decides nothing — `outcome` is the issuer's value as it
+ * stands, `scanComplete` and `clean`/`totalFindings` are the scan's own facts. Every field is copied by allowlist; an engine reply is never spread.
+ */
+function structuredVerify(p) {
+  const { res, issued, verdict, complete } = p;
+  const region = (where) => (r) => ({ where, page: r.page, kind: r.kind, preview: r.preview });
+  const offPage = (f) => ({ where: "offPage", source: sourceCategory(f.source), kind: f.kind, preview: f.preview });
+  return {
+    outcome: issued.outcome,
+    mode: "rescan",
+    scanComplete: complete,
+    clean: res.total_findings === 0,
+    totalFindings: res.total_findings,
+    findings: [
+      ...list(res.regions).map(region("regions")),
+      ...list(res.survivors).map(region("survivors")),
+      ...list(res.off_page).map(offPage),
+    ],
+    verdict: outputVerdict(verdict),
+  };
+}
+
+/**
  * The plugin's last line for that result (`superRefine` on `checkRedactionOutputSchema` in src/index.ts), as one pure rule over the structured
- * result: the reason it is refused, or null when it stands. `check_redaction` returns the refusal instead of a result that contradicts itself,
- * so no path can hand out a pass together with what denies it:
+ * result: the reason it is refused, or null when it stands. `check_redaction` — and, since omitly#2069, `verify_redaction` for its re-scan
+ * result — returns the refusal instead of a result that contradicts itself, so no path can hand out a pass together with what denies it:
  *  (a) Safe to Send in `verdict.verdict` beside anything that denies a pass: `!clean`, a finding counted, a finding listed (a region, a
  *      survivor, an off-page finding), or a scan that did not read everything;
  *  (b) `outcome` and `verdict.verdict` disagreeing about whether this is a pass;
  *  (c) survivors (text confirmed under a redaction mark) beside an outcome other than `not_a_pass`.
+ * It reads BOTH structured shapes: the check result's three lists (`regions`, `survivors`, `offPage`) and the verify result's one `findings`
+ * list, each entry tagged `where` — the same facts either way, so the rule is one rule for both tools, and it is not weakened for either.
  * The plugin's other check there, `parseCheckVerdict` over the verdict, is not repeated here: the bundle has already run its own
  * (replies.js) on the engine's reply in index.js `runWasmCheck`, and a reply that failed it never reached the pipeline.
  */
 function structuredViolation(s) {
-  const survivors = list(s.survivors).length;
-  const listed = list(s.regions).length + survivors + list(s.offPage).length;
+  // The verify shape's `findings`, when present, IS the three lists; otherwise the check shape's own lists.
+  const findings = Array.isArray(s.findings) ? s.findings : null;
+  const survivors = findings ? findings.filter((f) => f && f.where === "survivors") : list(s.survivors);
+  const listed = findings ? findings.length : list(s.regions).length + survivors.length + list(s.offPage).length;
   const saysPass = s.verdict.verdict === "safe_to_send";
   if ((!s.clean || s.totalFindings > 0 || listed > 0 || !s.scanComplete) && saysPass) {
     return "a result with findings, or from a scan that did not read everything, cannot carry Safe to Send";
   }
   if ((s.outcome === "safe_to_send") !== saysPass) return "outcome and verdict.verdict disagree about a pass";
-  if (survivors > 0 && s.outcome !== "not_a_pass") return "text confirmed under a redaction mark is not a pass";
+  if (survivors.length > 0 && s.outcome !== "not_a_pass") return "text confirmed under a redaction mark is not a pass";
   return null;
 }
 
@@ -363,6 +399,7 @@ module.exports = {
   ENGINE_COPY_NEGATIONS,
   sourceCategory,
   structuredCheck,
+  structuredVerify,
   structuredViolation,
   CONTRADICTORY_RESULT,
   applyScanToVerdict,

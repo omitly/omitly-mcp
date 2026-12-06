@@ -12,7 +12,7 @@ const assert = require("node:assert/strict");
 const { cpSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
-const { applyScanToVerdict, scanFactsOfReply, VISIBLE_SENSITIVE_SUMMARY, VISIBLE_TEXT_INFO_PREFIX, INCOMPLETE_SUMMARY, NOT_READ_LINE, UNDER_MARK_SUMMARY } = require("./verdict.js");
+const { applyScanToVerdict, scanFactsOfReply, structuredCheck, structuredVerify, structuredViolation, VISIBLE_SENSITIVE_SUMMARY, VISIBLE_TEXT_INFO_PREFIX, INCOMPLETE_SUMMARY, NOT_READ_LINE, UNDER_MARK_SUMMARY } = require("./verdict.js");
 
 const EMBEDDED =
   "This file carries an Omitly report (omitly-audit.json) sealed with key ab:cd:12:34. The report records: Safe to Send. A seal shows the file is unchanged since it was sealed, not who sealed it, so check that key is the sender's before relying on the report.";
@@ -129,6 +129,119 @@ test("the fixed lines are identical to the full server's (src/verdict-rule.ts)",
 const ROOT = path.join(__dirname, "..");
 const WASM_DEST = path.join(ROOT, "wasm");
 const WASM_SRC = path.join(ROOT, "..", "wasm");
+
+// ---------------------------------------------------------------------------
+// omitly#2069: `structuredVerify` — verify_redaction's structured result, the full server's
+// `verifyRedactionOutputSchema` in its re-scan mode, built from what the check pipeline already
+// computed. The builder is output only, so the pipeline result below is written by hand in the
+// shape index.js `runCheckPipeline` returns; nothing here runs the scan twice.
+// ---------------------------------------------------------------------------
+
+/** A completed check pipeline result holding one finding of each kind (a region, a survivor, two off-page). */
+const verifyPipeline = () => ({
+  ok: true,
+  issued: { outcome: "needs_review" },
+  engineVerdict: null,
+  verdict: {
+    verdict: "needs_review",
+    blocking: false,
+    result: {
+      state: "needs_review",
+      blocking: false,
+      summary: "Fixed summary.",
+      pagesTotal: 1,
+      pagesRead: 1,
+      checked: [{ text: "Metadata" }],
+      notChecked: [],
+      problems: [],
+      review: [],
+      information: [],
+      decisions: [],
+      reasons: [],
+      checkedAt: "2026-12-01T09:30:00Z",
+      omitlyVersion: "5.6.7",
+      sha256: "a".repeat(64),
+      sizeBytes: 630,
+      decisionChannel: "none",
+    },
+    reason_code: null,
+  },
+  res: {
+    regions: [{ page: 1, x: 2, y: 3, width: 4, height: 5, kind: "email", preview: "•••@•••" }],
+    survivors: [{ page: 2, x: 6, y: 7, width: 8, height: 9, kind: "tfn", preview: "••• ••• ••2" }],
+    off_page: [
+      { source: "attachment:secret-notes.txt", kind: "email", preview: "•••@••••.•••" },
+      { source: "metadata:Author", kind: "card", preview: "•••• •••• •••• 1111" },
+    ],
+    total_findings: 4,
+    coverage: {},
+  },
+  parsed: null,
+  complete: true,
+  facts: { found: 4, complete: true, survivors: 1 },
+});
+
+test("structuredVerify (2069): the re-scan's structured result is the full server's verify shape, with the where tags and the off-page category", () => {
+  const p = verifyPipeline();
+  const s = structuredVerify(p);
+  // Exactly the re-scan schema's keys, in its order — and never a `sidecar`: the bundle has none.
+  assert.deepEqual(Object.keys(s), ["outcome", "mode", "scanComplete", "clean", "totalFindings", "findings", "verdict"]);
+  assert.equal(s.outcome, "needs_review");
+  assert.equal(s.mode, "rescan");
+  assert.equal(s.scanComplete, true);
+  assert.equal(s.clean, false);
+  assert.equal(s.totalFindings, 4);
+  // Everything `totalFindings` counts, in the scan's own order, each tagged with the list it came from; an
+  // off-page `source` is the CATEGORY, never the raw `attachment:{name}` / `metadata:{key}`; the previews
+  // stay the engine's masks as sent.
+  assert.deepEqual(s.findings, [
+    { where: "regions", page: 1, kind: "email", preview: "•••@•••" },
+    { where: "survivors", page: 2, kind: "tfn", preview: "••• ••• ••2" },
+    { where: "offPage", source: "attachment", kind: "email", preview: "•••@••••.•••" },
+    { where: "offPage", source: "metadata", kind: "card", preview: "•••• •••• •••• 1111" },
+  ]);
+  // The verdict is the same `outputVerdict(verdict)` value `structuredCheck` builds for this pipeline.
+  assert.deepEqual(s.verdict, structuredCheck(p).verdict);
+
+  // The self-contradiction guard reads the verify shape too: each finding's `where` stands for its list.
+  assert.equal(structuredViolation(s), "text confirmed under a redaction mark is not a pass");
+  assert.equal(structuredViolation({ ...s, outcome: "not_a_pass" }), null);
+
+  // A clean, complete pass stands; nothing that denies a pass may stand beside it.
+  const base = verifyPipeline();
+  const clean = structuredVerify({
+    ...base,
+    issued: { outcome: "safe_to_send" },
+    verdict: { verdict: "safe_to_send", blocking: false, result: null, reason_code: null },
+    res: { ...base.res, regions: [], survivors: [], off_page: [], total_findings: 0 },
+  });
+  assert.equal(structuredViolation(clean), null);
+  assert.equal(clean.clean, true);
+  assert.deepEqual(clean.findings, []);
+  const denies = [
+    ["a finding is counted", { totalFindings: 1 }],
+    ["a finding is listed, by its where", { findings: [{ where: "regions", page: 0, kind: "email", preview: "•••" }] }],
+    ["the scan did not read everything", { scanComplete: false }],
+  ];
+  for (const [what, over] of denies) {
+    assert.equal(
+      structuredViolation({ ...clean, ...over }),
+      "a result with findings, or from a scan that did not read everything, cannot carry Safe to Send",
+      what,
+    );
+  }
+  // A survivor, by its `where` alone, beside an outcome that is not `not_a_pass`.
+  assert.equal(
+    structuredViolation({
+      ...clean,
+      outcome: "needs_review",
+      verdict: { ...clean.verdict, verdict: "needs_review" },
+      totalFindings: 1,
+      findings: [{ where: "survivors", page: 0, kind: "tfn", preview: "•••" }],
+    }),
+    "text confirmed under a redaction mark is not a pass",
+  );
+});
 
 test("the real bundle server: a file with made-up values is Needs Review, never Safe to Send", async (t) => {
   const copied = !existsSync(WASM_DEST) && existsSync(WASM_SRC);

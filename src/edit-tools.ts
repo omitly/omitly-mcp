@@ -46,6 +46,7 @@ import {
   confineDir,
   confineInput,
   confineOutput,
+  expandHome,
   foldedSameDir,
   mustRefuseForRoot,
   rootNeedsExplicitDir,
@@ -759,7 +760,7 @@ export function registerEditTools(server: McpServer, options: EditToolsOptions =
 
   /** Output name rules, then confineOutput, then the hidden-path rule. */
   function confineNewPdf(p: string): string {
-    const nameRefusal = outputNameRefusal(path.basename(path.resolve(root, p)));
+    const nameRefusal = outputNameRefusal(path.basename(path.resolve(root, pass(() => expandHome(p)))));
     if (nameRefusal) throw new EditRefusal(nameRefusal);
     const real = pass(() => confineOutput(p, root));
     if (isHiddenRelative(root, real)) throw new EditRefusal("hidden_path");

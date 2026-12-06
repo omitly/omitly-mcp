@@ -4,10 +4,20 @@
  */
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { syncBuiltinESMExports } from "node:module";
+import os, { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { allowedRoot, assertSidecarUnchanged, confineDir, confineInput, confineOutput, confineSidecar } from "./paths.js";
+import {
+  allowedRoot,
+  assertSidecarUnchanged,
+  confineDir,
+  confineInput,
+  confineOutput,
+  confineSidecar,
+  expandHome,
+  homeRelative,
+} from "./paths.js";
 
 /** Windows without the symlink privilege (or Developer Mode) cannot create links at all: the tests that
  *  need one are skipped there, not failed. Always true on macOS and Linux. */
@@ -376,4 +386,305 @@ test("confineDir: a missing folder and a file are 'That output folder does not e
   writeFileSync(path.join(root, "file.pdf"), "%PDF-");
   assert.throws(() => confineDir("absent", root), { message: "That output folder does not exist." });
   assert.throws(() => confineDir("file.pdf", root), { message: "That output folder does not exist." });
+});
+
+// ---------------------------------------------------------------------------
+// omitly#2075: a leading `~` in a model-supplied path means the home folder.
+// Rows refer to the table in docs/design/2075-tilde-in-tool-paths.md section 7. Every test uses real temporary
+// folders; the home folder is a temporary one, passed to the code under test by replacing `os.homedir` for the
+// duration of the call (the helper's default is read at call time), so no test depends on the machine's real home.
+// ---------------------------------------------------------------------------
+
+/** Run `body` with `os.homedir` answering `homedir` (a path, or a function). */
+function withHome<T>(homedir: string | (() => string), body: () => T): T {
+  const original = os.homedir;
+  os.homedir = typeof homedir === "function" ? homedir : () => homedir;
+  syncBuiltinESMExports(); // `paths.ts` reads the named export, which is a copy until it is synced
+  try {
+    return body();
+  } finally {
+    os.homedir = original;
+    syncBuiltinESMExports();
+  }
+}
+
+/** A real temporary home with a `Documents` folder, which is the allowed root of most rows. */
+function makeHome(): { home: string; root: string } {
+  const home = makeRoot();
+  const root = path.join(home, "Documents");
+  mkdirSync(root);
+  return { home, root };
+}
+
+/** The message `fn` throws; fails the test if it does not throw. */
+function messageOf(fn: () => unknown): string {
+  try {
+    fn();
+  } catch (e) {
+    return (e as Error).message;
+  }
+  assert.fail("expected a throw");
+}
+
+/** The whole outside-the-folder refusal, as this module words it. */
+const outsideMessage = (what: string, typed: string, root: string): string =>
+  `${what} "${typed}" is outside the allowed directory (${root}). ` +
+  `This server only touches files under that directory; ` +
+  `set OMITLY_ALLOWED_DIR in the MCP config to change it.`;
+
+/** D3's whole message. */
+const cannotExpand = (typed: string): string =>
+  `cannot expand "~" in "${typed}": the home folder could not be determined. Give the full path.`;
+
+test("2075 row 1: ~/Documents/a.pdf is exactly the real path the full path gives", () => {
+  const { home, root } = makeHome();
+  writeFileSync(path.join(root, "a.pdf"), "%PDF-");
+  const full = confineInput(path.join(root, "a.pdf"), root);
+  const viaHome = withHome(home, () => confineInput("~/Documents/a.pdf", root));
+  assert.equal(viaHome, path.join(root, "a.pdf"));
+  assert.equal(viaHome, full);
+  mkdirSync(path.join(root, "sub"));
+  writeFileSync(path.join(root, "sub", "c.pdf"), "%PDF-");
+  assert.equal(withHome(home, () => confineInput("~/Documents/sub/c.pdf", root)), path.join(root, "sub", "c.pdf"));
+});
+
+test("2075 row 2: a missing file under ~ says not found, quoting the typed path", () => {
+  const { home, root } = makeHome();
+  withHome(home, () => {
+    assert.equal(messageOf(() => confineInput("~/Documents/absent.pdf", root)), "input file not found: ~/Documents/absent.pdf");
+  });
+});
+
+test("2075 row 2b: no literal fallback when the home file is missing, even if the literal one exists (D4)", () => {
+  const { home, root } = makeHome();
+  mkdirSync(path.join(root, "~", "Documents"), { recursive: true });
+  writeFileSync(path.join(root, "~", "Documents", "absent.pdf"), "%PDF-literal");
+  withHome(home, () => {
+    assert.equal(messageOf(() => confineInput("~/Documents/absent.pdf", root)), "input file not found: ~/Documents/absent.pdf");
+  });
+});
+
+test("2075 row 2c: when both exist, ~ reads the home file, not the literal one (D4)", () => {
+  const { home, root } = makeHome();
+  writeFileSync(path.join(root, "a.pdf"), "%PDF-home");
+  mkdirSync(path.join(root, "~", "Documents"), { recursive: true });
+  writeFileSync(path.join(root, "~", "Documents", "a.pdf"), "%PDF-literal");
+  withHome(home, () => {
+    assert.equal(confineInput("~/Documents/a.pdf", root), path.join(home, "Documents", "a.pdf"));
+  });
+});
+
+test("2075 row 3 and 4: outside the folder is refused with the whole message, existing or not (no oracle)", () => {
+  const { home, root } = makeHome();
+  mkdirSync(path.join(home, "Downloads"));
+  writeFileSync(path.join(home, "Downloads", "b.pdf"), "%PDF-");
+  withHome(home, () => {
+    assert.equal(messageOf(() => confineInput("~/Downloads/b.pdf", root)), outsideMessage("input path", "~/Downloads/b.pdf", root));
+    assert.equal(messageOf(() => confineInput("~/Downloads/absent.pdf", root)), outsideMessage("input path", "~/Downloads/absent.pdf", root));
+  });
+});
+
+test("2075 row 5 and 6: a literal ~ folder in the root is not read through ~, but is by ./~ (D4)", () => {
+  const home = makeRoot(); // unrelated to the root
+  const root = makeRoot();
+  mkdirSync(path.join(root, "~", "Documents"), { recursive: true });
+  writeFileSync(path.join(root, "~", "Documents", "lit.pdf"), "%PDF-");
+  withHome(home, () => {
+    assert.equal(messageOf(() => confineInput("~/Documents/lit.pdf", root)), outsideMessage("input path", "~/Documents/lit.pdf", root));
+    assert.equal(confineInput("./~/Documents/lit.pdf", root), path.join(root, "~", "Documents", "lit.pdf"));
+  });
+});
+
+test("2075 row 7: a link in the home Documents that points outside the root is refused, quoting the typed path", { skip: !canSymlink }, () => {
+  const { home, root } = makeHome();
+  const outside = makeRoot();
+  writeFileSync(path.join(outside, "secret.pdf"), "%PDF-");
+  symlinkSync(path.join(outside, "secret.pdf"), path.join(root, "link.pdf"));
+  withHome(home, () => {
+    assert.equal(messageOf(() => confineInput("~/Documents/link.pdf", root)), outsideMessage("input path", "~/Documents/link.pdf", root));
+  });
+});
+
+test("2075 row 8: a home folder that is a symlink resolves to the exact real path, for inputs, outputs and folders (D2)", { skip: !canSymlink }, () => {
+  const { home, root } = makeHome();
+  writeFileSync(path.join(root, "a.pdf"), "%PDF-");
+  const homeLink = path.join(makeRoot(), "home-link");
+  symlinkSync(home, homeLink);
+  withHome(homeLink, () => {
+    assert.equal(confineInput("~/Documents/a.pdf", root), path.join(root, "a.pdf"));
+    assert.equal(confineOutput("~/Documents/new.pdf", root), path.join(root, "new.pdf"));
+    assert.equal(confineDir("~/Documents", root), root);
+  });
+  // Without D2 an absolute path typed through the link is refused as outside today; `~` must not inherit that.
+  assert.throws(() => confineInput(path.join(homeLink, "Documents", "a.pdf"), root), /outside the allowed/);
+});
+
+test("2075 row 9: a home that cannot be determined is refused with D3's message, and the literal entries are never used", () => {
+  const { root } = makeHome();
+  mkdirSync(path.join(root, "~", "a"), { recursive: true });
+  writeFileSync(path.join(root, "~", "a.pdf"), "%PDF-");
+  const homes: Record<string, string | (() => string)> = {
+    throws: () => {
+      throw new Error("no home");
+    },
+    empty: "",
+    relative: "rel/home",
+    "a folder that does not exist": path.join(makeRoot(), "no-such-home"),
+    "not a string": (() => undefined) as unknown as () => string,
+  };
+  if (canSymlink) {
+    const dangling = path.join(makeRoot(), "dangling-home");
+    symlinkSync(path.join(makeRoot(), "gone"), dangling);
+    homes["a dangling link"] = dangling;
+  }
+  for (const [name, homedir] of Object.entries(homes)) {
+    withHome(homedir, () => {
+      assert.equal(messageOf(() => confineInput("~/a.pdf", root)), cannotExpand("~/a.pdf"), name);
+      assert.equal(messageOf(() => confineOutput("~/a.pdf", root)), cannotExpand("~/a.pdf"), name);
+      assert.equal(messageOf(() => confineDir("~/a", root)), cannotExpand("~/a"), name);
+      assert.equal(messageOf(() => confineInput("~", root)), cannotExpand("~"), name);
+    });
+  }
+  // expandHome itself, with the homedir passed as the parameter.
+  assert.equal(messageOf(() => expandHome("~/x", () => "")), cannotExpand("~/x"));
+});
+
+test("2075 row 10: ~name, a~ and $HOME are not expanded; a backslash name is literal off Windows", () => {
+  const { home, root } = makeHome();
+  for (const n of ["~name", "a~", "$HOME"]) {
+    mkdirSync(path.join(root, n));
+    writeFileSync(path.join(root, n, n === "a~" ? "b.pdf" : "a.pdf"), "%PDF-");
+  }
+  let asked = 0;
+  withHome(
+    () => {
+      asked += 1;
+      return home;
+    },
+    () => {
+      assert.equal(confineInput("~name/a.pdf", root), path.join(root, "~name", "a.pdf"));
+      assert.equal(confineInput("a~/b.pdf", root), path.join(root, "a~", "b.pdf"));
+      assert.equal(confineInput("$HOME/a.pdf", root), path.join(root, "$HOME", "a.pdf"));
+      assert.equal(messageOf(() => confineInput("~name/absent.pdf", root)), "input file not found: ~name/absent.pdf");
+      if (process.platform !== "win32") {
+        writeFileSync(path.join(root, "~\\a.pdf"), "%PDF-");
+        assert.equal(confineInput("~\\a.pdf", root), path.join(root, "~\\a.pdf"));
+      }
+    },
+  );
+  assert.equal(asked, 0, "the home folder is not even asked for when the path has no leading ~");
+});
+
+test("2075 row 10b: homeRelative reads ~, ~/a and (on win32 only) ~\\a as home-relative", () => {
+  for (const platform of ["win32", "darwin", "linux"]) {
+    assert.equal(homeRelative("~", platform), "", platform);
+    assert.equal(homeRelative("~/a", platform), "/a", platform);
+    assert.equal(homeRelative("~name", platform), null, platform);
+    assert.equal(homeRelative("~name/a", platform), null, platform);
+    assert.equal(homeRelative("a~", platform), null, platform);
+    assert.equal(homeRelative("a/~/b", platform), null, platform);
+    assert.equal(homeRelative("$HOME/a", platform), null, platform);
+    assert.equal(homeRelative("%USERPROFILE%/a", platform), null, platform);
+    assert.equal(homeRelative("", platform), null, platform);
+  }
+  assert.equal(homeRelative("~\\a", "win32"), "\\a");
+  assert.equal(homeRelative("~\\a", "darwin"), null);
+  assert.equal(homeRelative("~\\a", "linux"), null);
+  // expandHome leaves a non-home path exactly as it was, and never asks for the home folder.
+  const mustNotAsk = (): string => assert.fail("asked for home");
+  assert.equal(expandHome("~\\a", mustNotAsk, "linux"), "~\\a");
+  assert.equal(expandHome("plain/a.pdf", mustNotAsk), "plain/a.pdf");
+  // With a real home passed as the parameter, ~ and ~/x join onto its real path.
+  const home = makeRoot();
+  assert.equal(expandHome("~", () => home), home);
+  assert.equal(expandHome("~/x/y.pdf", () => home), path.join(home, "x", "y.pdf"));
+});
+
+test("2075 row 11: a bare ~ against each root", () => {
+  // (a) the root does not contain home.
+  const { home } = makeHome();
+  const elsewhere = makeRoot();
+  withHome(home, () => {
+    assert.equal(messageOf(() => confineInput("~", elsewhere)), outsideMessage("input path", "~", elsewhere));
+    // (b) the root IS home: the root itself is never an input.
+    assert.equal(messageOf(() => confineInput("~", home)), outsideMessage("input path", "~", home));
+  });
+  // (c) the root contains home: ~ is a folder inside the root, returned as a full path to it would be today.
+  const outer = makeRoot();
+  const innerHome = path.join(outer, "users", "a");
+  mkdirSync(innerHome, { recursive: true });
+  withHome(innerHome, () => {
+    assert.equal(confineInput("~", outer), innerHome);
+    assert.equal(confineInput(innerHome, outer), innerHome);
+  });
+});
+
+test("2075 row 11b: a bare ~ for an output or a folder, with home outside the root and a literal ~ folder present", () => {
+  const { home } = makeHome();
+  const root = makeRoot();
+  mkdirSync(path.join(root, "~"));
+  withHome(home, () => {
+    assert.equal(messageOf(() => confineDir("~", root)), outsideMessage("output folder", "~", root));
+    assert.equal(messageOf(() => confineOutput("~", root)), outsideMessage("output path", "~", root));
+  });
+});
+
+test("2075 row 12: outputs and folders under ~ are the exact home paths, never the literal folder", () => {
+  const { home, root } = makeHome();
+  mkdirSync(path.join(root, "~", "Documents"), { recursive: true });
+  withHome(home, () => {
+    assert.equal(confineOutput("~/Documents/new.pdf", root), path.join(home, "Documents", "new.pdf"));
+    assert.equal(confineDir("~/Documents", root), root);
+  });
+});
+
+test("2075 row 12b: an existing output under ~ is refused, naming the in-root path", () => {
+  const { home, root } = makeHome();
+  writeFileSync(path.join(root, "existing.pdf"), "x");
+  withHome(home, () => {
+    assert.equal(
+      messageOf(() => confineOutput("~/Documents/existing.pdf", root)),
+      `refusing to overwrite existing file: ${path.join(root, "existing.pdf")}. Choose a new output name.`,
+    );
+  });
+});
+
+test("2075 row 12c: no literal fallback for an output or a folder whose home folder is missing (D4)", () => {
+  // Root = <home>/Documents: home's `missing` is not under the root, so the answer is the outside refusal.
+  const a = makeHome();
+  mkdirSync(path.join(a.root, "~", "missing"), { recursive: true });
+  withHome(a.home, () => {
+    assert.equal(messageOf(() => confineDir("~/missing", a.root)), outsideMessage("output folder", "~/missing", a.root));
+    assert.equal(messageOf(() => confineOutput("~/missing/out.pdf", a.root)), outsideMessage("output path", "~/missing/out.pdf", a.root));
+  });
+  // Root = <home>: `<home>/missing` is inside the root and absent; the literal `<home>/~/missing` exists and is not used.
+  const home = makeRoot();
+  mkdirSync(path.join(home, "~", "missing"), { recursive: true });
+  withHome(home, () => {
+    assert.equal(messageOf(() => confineDir("~/missing", home)), "That output folder does not exist.");
+    assert.equal(messageOf(() => confineOutput("~/missing/out.pdf", home)), "output directory not found: ~/missing");
+  });
+});
+
+test("2075 row 12d: an output or folder under ~ but outside the root is refused with the whole message", () => {
+  const { home, root } = makeHome();
+  mkdirSync(path.join(home, "Downloads"));
+  withHome(home, () => {
+    assert.equal(
+      messageOf(() => confineOutput("~/Downloads/new.pdf", root)),
+      outsideMessage("output path", "~/Downloads/new.pdf", root),
+    );
+    assert.equal(messageOf(() => confineDir("~/Downloads", root)), outsideMessage("output folder", "~/Downloads", root));
+  });
+});
+
+test("2075 row 12e: writing through a symlink under ~ is refused, naming the in-root path", { skip: !canSymlink }, () => {
+  const { home, root } = makeHome();
+  symlinkSync(path.join(root, "real.pdf"), path.join(root, "link.pdf"));
+  withHome(home, () => {
+    assert.equal(
+      messageOf(() => confineOutput("~/Documents/link.pdf", root)),
+      `refusing to write through a symlink: ${path.join(root, "link.pdf")}. Choose a new output name.`,
+    );
+  });
 });
