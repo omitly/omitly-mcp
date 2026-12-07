@@ -30,7 +30,7 @@
  * repo already uses (`tests/fixtures/sample.pdf`, real SSN/email/card PII) so
  * the contrast is direct: the bundled wasm engine's real detector, run
  * against that exact file, reports the actual PII it contains (kinds
- * ssn/email/card, count 3 — verified directly against the built wasm module
+ * account/ssn/email/card, count 4 (omitly#2043) — verified directly against the built wasm module
  * while writing this test, see the `find`/`locate` probes below) and never
  * emits the marker; the stub emits only the marker and never the real
  * findings. Every stub invocation is also appended to a JSONL log
@@ -81,7 +81,11 @@ const FIXTURE_PDF =
 // real detector found the real thing" rather than a magic string.
 const REAL_EMAIL = "jane.doe@example.com";
 const REAL_SSN = "123-45-6789";
-const REAL_KINDS = ["card", "email", "ssn"];
+// sample.pdf also carries `Account number: 4111 1111 1111 1111` (a test card number behind an account
+// label). Since omitly#2043 that is ALSO an `account` finding, by design: detection never filters
+// overlapping findings across kinds, so the real wasm result is 4 findings (account, card, email, ssn).
+const REAL_KINDS = ["account", "card", "email", "ssn"];
+const REAL_COUNT = REAL_KINDS.length;
 
 /** realpath because macOS's $TMPDIR sits under /var, itself a symlink to
  *  /private/var — the server compares realpaths, so an unresolved root would
@@ -187,7 +191,7 @@ test("[native] find_sensitive_regions routes to the native engine, not wasm", as
   await withClient(createServer, async (client) => {
     const res: any = await client.callTool({ name: "find_sensitive_regions", arguments: { pdfPath: doc } });
     assert.ok(!res.isError);
-    assert.equal(res.structuredContent.count, 1, "must be the stub's marker count, not wasm's real 3");
+    assert.equal(res.structuredContent.count, 1, "must be the stub's marker count, not wasm's real findings");
     assert.equal(res.structuredContent.regions[0].kind, "native-stub-marker");
     assert.equal(res.structuredContent.evaluation, undefined, "a native-engine result never carries the free-tier mark");
     assert.ok(!textOf(res).includes("is not a removal certificate"), "a native-engine result never carries the free-tier notice");
@@ -229,7 +233,7 @@ test("[native] check_redaction routes to the native engine, not wasm", async () 
     // omitly#1857: the 'dirty' branch is a completed check, so it is a result, not a tool failure.
     assert.equal(res.isError, false, "the stub's marker counts as a (fake) finding, so this is the 'dirty' branch");
     assert.equal(res.structuredContent.clean, false);
-    assert.equal(res.structuredContent.totalFindings, 1, "must be the stub's marker count, not wasm's real 3");
+    assert.equal(res.structuredContent.totalFindings, 1, "must be the stub's marker count, not wasm's real findings");
     assert.deepEqual(Object.keys(res.structuredContent.byKind), ["native-stub-marker"]);
     assert.equal(res.structuredContent.evaluation, undefined, "a native-engine result never carries the free-tier mark");
     assert.ok(!textOf(res).includes("is not a removal certificate"), "a native-engine result never carries the free-tier notice");
@@ -279,7 +283,7 @@ test("[wasm] find_sensitive_regions uses wasm and returns the real findings", as
   await withClient(createServer, async (client) => {
     const res: any = await client.callTool({ name: "find_sensitive_regions", arguments: { pdfPath: doc } });
     assert.ok(!res.isError);
-    assert.equal(res.structuredContent.count, 3);
+    assert.equal(res.structuredContent.count, REAL_COUNT);
     assert.deepEqual(res.structuredContent.regions.map((r: any) => r.kind).sort(), REAL_KINDS);
     assert.equal(res.structuredContent.evaluation, true, "the free/wasm path carries the free-tier mark");
     assert.ok(textOf(res).includes("This scan lists likely sensitive items. It does not remove anything and is not a removal certificate."), "and the find notice is in the text");
@@ -309,7 +313,7 @@ test("[wasm] check_redaction uses wasm and returns the real findings", async () 
     const res: any = await client.callTool({ name: "check_redaction", arguments: { pdfPath: doc } });
     assert.equal(res.isError, false, "omitly#1857: a completed check is a result, not a tool failure");
     assert.equal(res.structuredContent.clean, false);
-    assert.equal(res.structuredContent.totalFindings, 3);
+    assert.equal(res.structuredContent.totalFindings, REAL_COUNT);
     assert.deepEqual(Object.keys(res.structuredContent.byKind).sort(), REAL_KINDS);
     assert.equal(res.structuredContent.evaluation, true);
     assert.ok(textOf(res).includes("This check finds likely leaks. It does not remove anything and is not a removal certificate."), "the check notice is in the text");
@@ -338,7 +342,7 @@ test("[wasm] verify_redaction (no native engine at all) uses wasm and returns th
     assert.equal(res.isError, false, "contract §3.3: a re-scan is a completed check");
     assert.equal(res.structuredContent.mode, "rescan", "no native engine at all — only 'rescan' is reachable");
     assert.equal(res.structuredContent.clean, false);
-    assert.equal(res.structuredContent.totalFindings, 3);
+    assert.equal(res.structuredContent.totalFindings, REAL_COUNT);
     assert.deepEqual(
       res.structuredContent.findings.map((f: any) => f.kind).sort(),
       REAL_KINDS,
@@ -399,7 +403,7 @@ test("[branches] verify_redaction: native+sidecar -> native verify; native+no-si
       const res: any = await client.callTool({ name: "verify_redaction", arguments: { pdfPath: doc } });
       assert.equal(res.structuredContent.mode, "rescan");
       assert.equal(res.structuredContent.clean, false);
-      assert.equal(res.structuredContent.totalFindings, 3);
+      assert.equal(res.structuredContent.totalFindings, REAL_COUNT);
     });
   }
 });

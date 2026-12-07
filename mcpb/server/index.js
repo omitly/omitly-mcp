@@ -333,7 +333,7 @@ function buildServer() {
         "`safe_to_send` only when the engine's check passed, the scan read the whole file and found nothing), " +
         "`mode` (always \"rescan\" on this bundle — there is no sidecar), `scanComplete`, `clean`, " +
         "`totalFindings` and `findings` — every region, survivor and off-page finding, each tagged with the list it came from. " +
-        "A completed re-scan is isError false whatever it found: read the first line and `outcome`. isError true means the re-scan could not run.",
+        "A completed re-scan is isError false whatever it found: read the first line and `outcome`. isError true means the re-scan could not run, or its result contradicted itself and was refused.",
       inputSchema: z.object({
         pdfPath: z.string().describe("absolute path to the redacted PDF to verify"),
       }),
@@ -382,7 +382,7 @@ function buildServer() {
         "there is no usage limit. `outcome` is the only verdict field. `safe_to_send` is given only when the engine's check passed, " +
         "the scan read the whole file and found nothing, and the file's own seal or report played no part. `needs_review`, `not_a_pass` and " +
         "`incomplete` are not passes. A finished check is a result, not a tool failure: isError is false even when it found a leak, so " +
-        "isError false does not mean the file is safe: read the first line and `outcome` in the structured result. isError true means the check could not run.",
+        "isError false does not mean the file is safe: read the first line and `outcome` in the structured result. isError true means the check could not run, or its result contradicted itself and was refused.",
       inputSchema: z.object({
         pdfPath: z.string().describe("absolute path to the supposedly-redacted PDF to audit"),
       }),
