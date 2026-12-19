@@ -18,7 +18,7 @@
  */
 
 import { legsDisagree, type ResultLike, type VerdictLike } from "./verdict-rule.js";
-import { OUTCOMES, type CheckLeg, type ParsedAudit, type ParsedVerify, type ScanLeg } from "./outcome.js";
+import { LARGE_IMAGES_LINE, OUTCOMES, type CheckLeg, type ParsedAudit, type ParsedVerify, type ScanLeg } from "./outcome.js";
 import { isProductNotice, LEGACY_CAUTION_PREFIX } from "./seal.js";
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -96,6 +96,24 @@ function coverageProblem(cov: Record<string, unknown>): string | null {
   for (const k of ["raster_pages", "raster_only_pages", "survivor_pages_failed", "prior_revisions_failed"]) {
     if (cov[k] !== undefined && !isCountList(cov[k])) return `coverage.${k} is not a list of page numbers`;
   }
+  // omitly#2057 (contract C6b): a present `large_image_pages` is a list of page numbers, sorted (so distinct), each inside the document,
+  // inside `raster_pages` and outside `raster_only_pages`; and the engine's line "large images were not checked (no OCR)" appears exactly
+  // once when the key is non-empty and not at all otherwise. Anything else is a reply that contradicts itself (row 0). A page the key
+  // lists that `raster_pages` does not (or a missing `raster_pages`) fails closed.
+  const lip = cov.large_image_pages;
+  if (lip !== undefined) {
+    if (!isCountList(lip)) return "coverage.large_image_pages is not a list of page numbers";
+    if (lip.some((p) => p >= (cov.pages_total as number))) return "coverage.large_image_pages lists a page that is not in the document";
+    if (lip.some((p, i) => i > 0 && p <= lip[i - 1]!)) return "coverage.large_image_pages is not sorted, or lists a page twice";
+    const raster = isCountList(cov.raster_pages) ? cov.raster_pages : [];
+    const imageOnly = isCountList(cov.raster_only_pages) ? cov.raster_only_pages : [];
+    if (lip.some((p) => !raster.includes(p))) return "coverage.large_image_pages lists a page that is not in raster_pages";
+    if (lip.some((p) => imageOnly.includes(p))) return "coverage.large_image_pages lists an image-only page";
+  }
+  const largeLines = (cov.not_scanned as string[]).filter((n) => n === LARGE_IMAGES_LINE).length;
+  if (largeLines !== (lip !== undefined && lip.length > 0 ? 1 : 0)) {
+    return "coverage.not_scanned and coverage.large_image_pages disagree about large images";
+  }
   for (const k of [
     "metadata_scanned",
     "acroform_scanned",
@@ -161,9 +179,11 @@ export const NATIVE_COVERAGE_KEYS = [
   "pages_total", "pages_scanned", "pages_failed", "prior_revisions_scanned", "metadata_scanned", "acroform_scanned", "attachments_scanned",
   "form_xobjects_scanned", "annotation_appearances_scanned", "raster_pages", "raster_only_pages", "not_scanned",
 ] as const;
+/** omitly#2057: the wasm always sends `large_image_pages` (a serialised `Coverage`). It is NOT in the native list: `NATIVE_COVERAGE_KEYS`
+ *  is a list of keys that must be present, and a native engine older than the field must still be read (it gets W19, `scanLegOf`). */
 export const WASM_COVERAGE_KEYS = [
   ...NATIVE_COVERAGE_KEYS, "survivor_pages_failed", "prior_revisions_failed", "embedded_streams_failed", "acroform_tree_incomplete",
-  "xmp_stream_unread", "attachment_content_unread", "attachment_tree_unread",
+  "xmp_stream_unread", "attachment_content_unread", "attachment_tree_unread", "large_image_pages",
 ] as const;
 
 export function parseScanReply(res: unknown, opts: { narrowed?: boolean; engine?: "native" | "wasm" } = {}): Parsed<ScanReply> {
@@ -231,6 +251,12 @@ export function parseScanReply(res: unknown, opts: { narrowed?: boolean; engine?
 export function scanLegOf(v: ScanReply, engine: "native" | "wasm"): ScanLeg {
   const cov = v.coverage;
   const n = (k: string) => (Array.isArray(cov[k]) ? (cov[k] as unknown[]).length : 0);
+  // omitly#2057 (C6b): the key as the engine sent it (`coverageProblem` has checked it), `null` when absent. Absent, the page's images were
+  // not measured: every raster page that is not image-only is listed for W19.
+  const largeImagePages = Array.isArray(cov.large_image_pages) ? [...(cov.large_image_pages as number[])] : null;
+  const imageOnly = Array.isArray(cov.raster_only_pages) ? (cov.raster_only_pages as number[]) : [];
+  const unmeasuredPages =
+    largeImagePages === null && Array.isArray(cov.raster_pages) ? (cov.raster_pages as number[]).filter((p) => !imageOnly.includes(p)) : [];
   return {
     engine,
     total: v.total,
@@ -241,6 +267,8 @@ export function scanLegOf(v: ScanReply, engine: "native" | "wasm"): ScanLeg {
     pagesFailed: n("pages_failed"),
     listsNonEmpty: v.regions.length + v.survivors.length + v.offPage.length > 0,
     embeddedStreamsFailed: typeof cov.embedded_streams_failed === "number" ? cov.embedded_streams_failed : 0,
+    largeImagePages,
+    unmeasuredPages,
     flagsSet:
       n("raster_only_pages") > 0 || n("survivor_pages_failed") > 0 || n("prior_revisions_failed") > 0 ||
       ["acroform_tree_incomplete", "xmp_stream_unread", "attachment_content_unread", "attachment_tree_unread"].some((k) => cov[k] === true),
@@ -626,6 +654,8 @@ function coverageEnvelopeProblem(c: unknown, scanComplete: boolean): string | nu
   if (scanComplete && c.pagesFailedCount > 0) return "scanComplete beside a failed page";
   // The same disclosures deny completion here as in the engine's own reply (coverage-rule.ts, one definition).
   if (scanComplete && engineIncompleteDisclosure(c.notScanned) !== null) return "scanComplete beside a disclosure that denies completion";
+  // omitly#2057 (contract C6b, §6.1): absent (an older server), null (a native engine without the field: W19) or a count.
+  if (c.pagesWithLargeImages !== undefined && c.pagesWithLargeImages !== null && !isCount(c.pagesWithLargeImages)) return "coverage.pagesWithLargeImages is not a count";
   return null;
 }
 
@@ -679,6 +709,12 @@ export function parseCheckEnvelope(sc: unknown): Parsed<Record<string, unknown>>
   // The verdict is reconciled with the outcome (`reconcileVerdict`): a verdict that still says Safe to Send beside a lower outcome is no result of this server.
   if (sc.outcome !== "safe_to_send" && v.verdict === "safe_to_send") return fail("a verdict that says Safe to Send beside an outcome that is not a pass");
   if (survivors.value.length > 0 && sc.outcome !== "not_a_pass") return fail("a survivor is listed beside an outcome that is not not_a_pass");
+  // omitly#2057 (contract §3.8): pages with large images cap at needs_review (a count above 0 beside safe_to_send or incomplete is an
+  // envelope this server never builds). `coverageEnvelopeProblem` has already checked the count's type.
+  const largeCount = (sc.coverage as Record<string, unknown>).pagesWithLargeImages;
+  if (typeof largeCount === "number" && largeCount > 0 && (sc.outcome === "safe_to_send" || sc.outcome === "incomplete")) {
+    return fail("pages with large images beside an outcome better than needs_review");
+  }
   return { ok: true, value: sc };
 }
 

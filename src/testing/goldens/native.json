@@ -5,12 +5,13 @@
    "pdf": "tests/fixtures/sample.pdf",
    "reply": {
     "clean": false,
-    "count": 3,
+    "count": 4,
     "coverage": {
      "acroform_scanned": false,
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": true,
      "not_scanned": [],
      "pages_failed": [],
@@ -47,6 +48,16 @@
      },
      {
       "height": 14.399999999999977,
+      "kind": "account",
+      "page": 1,
+      "preview": "••••••• ••••••: •••• •••• •••• 1111",
+      "under_redaction": false,
+      "width": 210.80399999999997,
+      "x": 56,
+      "y": 654.4
+     },
+     {
+      "height": 14.399999999999977,
       "kind": "card",
       "page": 1,
       "preview": "•••• •••• •••• 1111",
@@ -58,7 +69,7 @@
     ],
     "scan_complete": true,
     "survivors": [],
-    "total_findings": 3
+    "total_findings": 4
    }
   },
   {
@@ -71,6 +82,7 @@
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": true,
      "not_scanned": [],
      "pages_failed": [],
@@ -100,6 +112,7 @@
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": false,
      "not_scanned": [],
      "pages_failed": [],
@@ -150,6 +163,7 @@
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": false,
      "not_scanned": [],
      "pages_failed": [],
@@ -172,13 +186,14 @@
   {
    "pdf": "tests/fixtures/encrypted-aes256-survivor.pdf",
    "reply": {
-    "clean": true,
+    "clean": false,
     "count": 0,
     "coverage": {
      "acroform_scanned": false,
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": true,
      "not_scanned": [
       "1 embedded content stream(s) that failed to parse or could not be fully decoded",
@@ -207,13 +222,14 @@
   {
    "pdf": "tests/fixtures/au-corpus/05-scanned-raster.pdf",
    "reply": {
-    "clean": true,
+    "clean": false,
     "count": 0,
     "coverage": {
      "acroform_scanned": false,
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": true,
      "not_scanned": [
       "1 page(s) are effectively image-only (raster content, fewer than 100 extractable text characters) — this build never OCRs, so any text inside those images was not read"
@@ -249,6 +265,7 @@
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": true,
      "not_scanned": [],
      "pages_failed": [],
@@ -272,6 +289,11 @@
       "source": "prior-revision"
      },
      {
+      "kind": "account",
+      "preview": "••••••• •••••4741",
+      "source": "prior-revision"
+     },
+     {
       "kind": "abn",
       "preview": "••• •• ••• ••8 563",
       "source": "prior-revision"
@@ -281,7 +303,7 @@
     "regions": [],
     "scan_complete": true,
     "survivors": [],
-    "total_findings": 3
+    "total_findings": 4
    }
   },
   {
@@ -294,6 +316,7 @@
      "annotation_appearances_scanned": 6,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": true,
      "not_scanned": [],
      "pages_failed": [],
@@ -354,6 +377,7 @@
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 1,
+     "large_image_pages": [],
      "metadata_scanned": false,
      "not_scanned": [],
      "pages_failed": [],
@@ -405,18 +429,56 @@
    }
   },
   {
+   "pdf": "omitly-mcp/tests/fixtures/large-image-2057/E-pasted-300x129.pdf",
+   "reply": {
+    "clean": true,
+    "count": 0,
+    "coverage": {
+     "acroform_scanned": false,
+     "annotation_appearances_scanned": 0,
+     "attachments_scanned": false,
+     "form_xobjects_scanned": 0,
+     "large_image_pages": [
+      0
+     ],
+     "metadata_scanned": true,
+     "not_scanned": [
+      "text drawn as raster images (needs OCR)",
+      "large images were not checked (no OCR)"
+     ],
+     "pages_failed": [],
+     "pages_scanned": 1,
+     "pages_total": 1,
+     "prior_revisions_scanned": false,
+     "raster_only_pages": [],
+     "raster_pages": [
+      0
+     ],
+     "scan_complete": true
+    },
+    "inputSha256": "6e9535892c1c0241b5ee991bfa13f9aa376125a5f840cb026abbf7b21ac90667",
+    "off_page": [],
+    "ok": true,
+    "regions": [],
+    "scan_complete": true,
+    "survivors": [],
+    "total_findings": 0
+   }
+  },
+  {
    "pdf": "tests/fixtures/sample.pdf",
    "regions": [
     "au"
    ],
    "reply": {
     "clean": false,
-    "count": 2,
+    "count": 3,
     "coverage": {
      "acroform_scanned": false,
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": true,
      "not_scanned": [],
      "pages_failed": [],
@@ -443,6 +505,16 @@
      },
      {
       "height": 14.399999999999977,
+      "kind": "account",
+      "page": 1,
+      "preview": "••••••• ••••••: •••• •••• •••• 1111",
+      "under_redaction": false,
+      "width": 210.80399999999997,
+      "x": 56,
+      "y": 654.4
+     },
+     {
+      "height": 14.399999999999977,
       "kind": "card",
       "page": 1,
       "preview": "•••• •••• •••• 1111",
@@ -454,7 +526,7 @@
     ],
     "scan_complete": true,
     "survivors": [],
-    "total_findings": 3
+    "total_findings": 4
    }
   },
   {
@@ -462,12 +534,13 @@
    "regions": [],
    "reply": {
     "clean": false,
-    "count": 2,
+    "count": 3,
     "coverage": {
      "acroform_scanned": false,
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": true,
      "not_scanned": [],
      "pages_failed": [],
@@ -494,6 +567,16 @@
      },
      {
       "height": 14.399999999999977,
+      "kind": "account",
+      "page": 1,
+      "preview": "••••••• ••••••: •••• •••• •••• 1111",
+      "under_redaction": false,
+      "width": 210.80399999999997,
+      "x": 56,
+      "y": 654.4
+     },
+     {
+      "height": 14.399999999999977,
       "kind": "card",
       "page": 1,
       "preview": "•••• •••• •••• 1111",
@@ -505,7 +588,7 @@
     ],
     "scan_complete": true,
     "survivors": [],
-    "total_findings": 3
+    "total_findings": 4
    }
   },
   {
@@ -518,6 +601,7 @@
      "annotation_appearances_scanned": 0,
      "attachments_scanned": true,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": false,
      "not_scanned": [],
      "pages_failed": [],
@@ -528,7 +612,7 @@
      "raster_pages": [],
      "scan_complete": true
     },
-    "inputSha256": "c7ae9badd0724e00e76aa6bdbb3d98db18391737ed4e2c6c8d3eeaff5d95f8e7",
+    "inputSha256": "3c6b8395489728448775a51f46beef2fa7f25f29243a124632e8d89243f2974e",
     "off_page": [],
     "ok": true,
     "regions": [],
@@ -547,6 +631,7 @@
      "annotation_appearances_scanned": 0,
      "attachments_scanned": false,
      "form_xobjects_scanned": 0,
+     "large_image_pages": [],
      "metadata_scanned": true,
      "not_scanned": [],
      "pages_failed": [],
@@ -609,7 +694,7 @@
         "text": "Single version: no earlier saves recoverable"
        },
        {
-        "text": "Page text readable on all 2 pages (no scanned pages)"
+        "text": "Page text readable on all 2 pages"
        },
        {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -618,7 +703,7 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-22T02:13:24Z",
+      "checkedAt": "2026-12-18T21:12:23Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
@@ -640,7 +725,7 @@
         "text": "Detection profile: none was requested for this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -661,7 +746,7 @@
          1,
          2
         ],
-        "text": "Sensitive-looking text is visible on pages 1 and 2 (3 values)."
+        "text": "Sensitive-looking text is visible on pages 1 and 2 (4 values)."
        }
       ],
       "sha256": "5fa54f4cac879f9e2ce75c9b7438cf9cedc3a81c3fdabf9b89958a94a41818cf",
@@ -694,7 +779,7 @@
         "text": "Single version: no earlier saves recoverable"
        },
        {
-        "text": "Page text readable on the only page (no scanned pages)"
+        "text": "Page text readable on the only page"
        },
        {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -725,7 +810,7 @@
         "text": "Detection profile: none was requested for this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -768,7 +853,7 @@
         "text": "Single version: no earlier saves recoverable"
        },
        {
-        "text": "Page text readable on the only page (no scanned pages)"
+        "text": "Page text readable on the only page"
        },
        {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -795,7 +880,7 @@
         "text": "Detection profile: none was requested for this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -872,7 +957,7 @@
         "text": "Detection profile: none was requested for this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -995,7 +1080,7 @@
         "text": "Detection profile: none was requested for this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -1045,7 +1130,7 @@
         "text": "No hidden layers, embedded files or comments"
        },
        {
-        "text": "Page text readable on the only page (no scanned pages)"
+        "text": "Page text readable on the only page"
        },
        {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -1054,7 +1139,7 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-22T02:13:25Z",
+      "checkedAt": "2026-12-18T21:12:24Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
@@ -1076,7 +1161,7 @@
         "text": "Detection profile: none was requested for this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -1094,12 +1179,15 @@
       "review": [
        {
         "text": "The file keeps an earlier version of itself, which a recipient can recover."
+       },
+       {
+        "text": "Sensitive-looking text is in an earlier saved version of this file (4 values)."
        }
       ],
       "sha256": "1d9b3f0ea205ea3d394a915eaf542370d52c259677acc10fd80b300b514595be",
       "sizeBytes": 2017,
       "state": "needs_review",
-      "summary": "No problems found, but 1 item needs a person to look at it before this file is sent. 1 page checked."
+      "summary": "No problems found, but 2 items need a person to look at them before this file is sent. 1 page checked."
      },
      "verdict": "needs_review"
     },
@@ -1123,7 +1211,7 @@
         "text": "No hidden layers, embedded files or comments"
        },
        {
-        "text": "Page text readable on the only page (no scanned pages)"
+        "text": "Page text readable on the only page"
        },
        {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -1138,7 +1226,7 @@
         "text": "No form field holds a value that is not shown on a page"
        }
       ],
-      "checkedAt": "2026-11-22T02:13:25Z",
+      "checkedAt": "2026-12-18T21:12:24Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
@@ -1154,7 +1242,7 @@
         "text": "Detection profile: none was requested for this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -1172,12 +1260,21 @@
       "review": [
        {
         "text": "The file stores text that nothing in it uses or shows, usually left over from an earlier save, which a recipient can recover."
+       },
+       {
+        "pages": [
+         1
+        ],
+        "text": "Sensitive-looking text is in the appearance of a form field, link or other annotation on page 1 (3 values)."
+       },
+       {
+        "text": "Sensitive-looking text is in the value of a form field (3 values)."
        }
       ],
       "sha256": "9a87efdb791701b0dd53f4d54ce512ba5eb54c75c68fb76ea4d78c04a6bc1843",
       "sizeBytes": 9238,
       "state": "needs_review",
-      "summary": "No problems found, but 1 item needs a person to look at it before this file is sent. 1 page checked."
+      "summary": "No problems found, but 3 items need a person to look at them before this file is sent. 1 page checked."
      },
      "verdict": "needs_review"
     },
@@ -1201,7 +1298,7 @@
         "text": "Single version: no earlier saves recoverable"
        },
        {
-        "text": "Page text readable on the only page (no scanned pages)"
+        "text": "Page text readable on the only page"
        },
        {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -1210,10 +1307,17 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-22T02:13:25Z",
+      "checkedAt": "2026-12-18T21:12:24Z",
       "decisionChannel": "none",
       "decisions": [],
-      "information": [],
+      "information": [
+       {
+        "pages": [
+         1
+        ],
+        "text": "Sensitive-looking text is visible on page 1 (4 values)."
+       }
+      ],
       "notChecked": [
        {
         "text": "Bookmarks, tooltips, labels and alternate text: none in this file"
@@ -1228,7 +1332,7 @@
         "text": "Detection profile: none was requested for this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -1262,6 +1366,83 @@
    }
   },
   {
+   "pdf": "omitly-mcp/tests/fixtures/large-image-2057/E-pasted-300x129.pdf",
+   "reply": {
+    "check": {
+     "blocking": false,
+     "reason_code": null,
+     "result": {
+      "blocking": false,
+      "canWrite": false,
+      "checked": [
+       {
+        "text": "No text found under any black or white box (1 page)"
+       },
+       {
+        "text": "No hidden layers, embedded files or comments"
+       },
+       {
+        "text": "Single version: no earlier saves recoverable"
+       },
+       {
+        "text": "Page text readable on the only page"
+       },
+       {
+        "text": "No scripts, automatic actions or page thumbnails"
+       },
+       {
+        "text": "Document properties and metadata read"
+       }
+      ],
+      "checkedAt": "2026-12-07T23:34:10Z",
+      "decisionChannel": "none",
+      "decisions": [],
+      "information": [
+       {
+        "text": "The file has document properties or metadata, such as an author or a title. A check does not remove them."
+       }
+      ],
+      "notChecked": [
+       {
+        "text": "Bookmarks, tooltips, labels and alternate text: none in this file"
+       },
+       {
+        "text": "Form fields: none in this file"
+       },
+       {
+        "text": "Removed-text search: only applies to files Omitly redacted"
+       },
+       {
+        "text": "Detection profile: none was requested for this file"
+       },
+       {
+        "text": "Searchable text from Omitly's OCR: none in this file"
+       },
+       {
+        "text": "Text inside images is not read: this check does no OCR."
+       },
+       {
+        "text": "Pictures under a box (a box drawn over a scanned image) are not checked."
+       }
+      ],
+      "omitlyVersion": "0.1.0",
+      "pagesRead": 1,
+      "pagesTotal": 1,
+      "problems": [],
+      "producer": null,
+      "reasons": [],
+      "review": [],
+      "sha256": "6e9535892c1c0241b5ee991bfa13f9aa376125a5f840cb026abbf7b21ac90667",
+      "sizeBytes": 2191,
+      "state": "safe_to_send",
+      "summary": "Every mandatory check that applies to this file passed. 1 page checked. 6 of the 15 checks did not apply to this file (below)."
+     },
+     "verdict": "safe_to_send"
+    },
+    "ok": true
+   }
+  },
+  {
    "pdf": "(redact_entities output of tests/fixtures/sample.pdf)",
    "reply": {
     "check": {
@@ -1281,7 +1462,7 @@
         "text": "Single version: no earlier saves recoverable"
        },
        {
-        "text": "Page text readable on all 2 pages (no scanned pages)"
+        "text": "Page text readable on all 2 pages"
        },
        {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -1290,12 +1471,12 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-11-22T02:13:26Z",
+      "checkedAt": "2026-12-18T21:12:36Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
        {
-        "text": "This file carries an Omitly report (omitly-audit.json) sealed with key 13:b5:e7:3b:a1:cf:88:5a:2b:34:60:d8:aa:8e:8a:b4. The report records: Safe to Send. A seal shows the file is unchanged since it was sealed, not who sealed it, so check that key is the sender's before relying on the report."
+        "text": "This file carries an Omitly report (omitly-audit.json) sealed with key f0:4c:4c:68:3a:10:63:0a:b0:6e:30:e5:c8:3b:57:f1. The report records: Safe to Send. A seal shows the file is unchanged since it was sealed, not who sealed it, so check that key is the sender's before relying on the report."
        }
       ],
       "notChecked": [
@@ -1312,7 +1493,7 @@
         "text": "Detection profile: none was requested for this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -1328,8 +1509,8 @@
       "producer": null,
       "reasons": [],
       "review": [],
-      "sha256": "c7ae9badd0724e00e76aa6bdbb3d98db18391737ed4e2c6c8d3eeaff5d95f8e7",
-      "sizeBytes": 32719,
+      "sha256": "3c6b8395489728448775a51f46beef2fa7f25f29243a124632e8d89243f2974e",
+      "sizeBytes": 33038,
       "state": "safe_to_send",
       "summary": "Every mandatory check that applies to this file passed. 2 pages checked. 6 of the 15 checks did not apply to this file (below)."
      },
@@ -1554,7 +1735,7 @@
        "text": "Single version: no earlier saves recoverable"
       },
       {
-       "text": "Page text readable on all 2 pages (no scanned pages)"
+       "text": "Page text readable on all 2 pages"
       },
       {
        "text": "No scripts, automatic actions or page thumbnails"
@@ -1793,11 +1974,11 @@
     "blocking": false,
     "decisionChannel": "cli",
     "detectionProfile": {
-     "content_sha256": "7c8b435d7a44f801a102681a7e5b7e50ae90126119e319fbca00e230b7a9a4f5",
+     "content_sha256": "b469f010217dbcb026117bcfd866cb2c5c4a8ff03b727932725dd70de2ff3832",
      "recognised": {
       "id": "omitly.detector.builtin-all-regions",
       "name": "Omitly built-in detector (all regions)",
-      "revision": 1
+      "revision": 6
      }
     },
     "inputSha256": null,
@@ -1826,7 +2007,7 @@
        "text": "Single version: no earlier saves recoverable"
       },
       {
-       "text": "Page text readable on all 2 pages (no scanned pages)"
+       "text": "Page text readable on all 2 pages"
       },
       {
        "text": "No scripts, automatic actions or page thumbnails"
@@ -1841,7 +2022,7 @@
        "text": "Omitly's detector found no identifiers it recognises in the page text"
       }
      ],
-     "checkedAt": "2026-11-22T02:13:26.119915Z",
+     "checkedAt": "2026-12-18T21:12:35.676121Z",
      "decidedBy": [
       {
        "text": "Decided by: not recorded. The Omitly engine was run directly from the command line."
@@ -1854,10 +2035,10 @@
      "decisions": [],
      "detectionProfile": [
       {
-       "text": "Detection profile: Omitly built-in detector (all regions), revision 1."
+       "text": "Detection profile: Omitly built-in detector (all regions), revision 6."
       },
       {
-       "text": "Profile content SHA-256: 7c8b435d7a44f801a102681a7e5b7e50ae90126119e319fbca00e230b7a9a4f5"
+       "text": "Profile content SHA-256: b469f010217dbcb026117bcfd866cb2c5c4a8ff03b727932725dd70de2ff3832"
       }
      ],
      "information": [],
@@ -1878,8 +2059,8 @@
        "text": "Sealed with a one-time key: there is no known fingerprint to compare it with."
       }
      ],
-     "sha256": "c7ae9badd0724e00e76aa6bdbb3d98db18391737ed4e2c6c8d3eeaff5d95f8e7",
-     "sizeBytes": 32719,
+     "sha256": "3c6b8395489728448775a51f46beef2fa7f25f29243a124632e8d89243f2974e",
+     "sizeBytes": 33038,
      "state": "safe_to_send",
      "summary": "The sealed report records that every check that applies to this file passed, and the file is unchanged since it was sealed. What was and was not checked is listed below."
     },
@@ -1905,30 +2086,30 @@
     "sealWarnings": [],
     "sessionRecord": {
      "finalisation": {
-      "detection_profile_sha256": "7c8b435d7a44f801a102681a7e5b7e50ae90126119e319fbca00e230b7a9a4f5",
+      "detection_profile_sha256": "b469f010217dbcb026117bcfd866cb2c5c4a8ff03b727932725dd70de2ff3832",
       "region_emptiness": "pass",
       "removed_byte_survivor": "pass",
       "removed_content": "not_found"
      },
      "operations": [
       {
-       "at": "2026-11-22T02:13:26.264Z",
+       "at": "2026-12-18T21:12:35.801Z",
        "op": "redact"
       },
       {
-       "at": "2026-11-22T02:13:26.264Z",
+       "at": "2026-12-18T21:12:35.801Z",
        "op": "verify_regions"
       },
       {
-       "at": "2026-11-22T02:13:26.309Z",
+       "at": "2026-12-18T21:12:35.850Z",
        "op": "inspect"
       },
       {
-       "at": "2026-11-22T02:13:26.309Z",
+       "at": "2026-12-18T21:12:35.850Z",
        "op": "detector_rescan"
       },
       {
-       "at": "2026-11-22T02:13:26.311Z",
+       "at": "2026-12-18T21:12:35.851Z",
        "op": "build_report"
       },
       {
@@ -2026,6 +2207,13 @@
      {
       "page": 0,
       "reason": "PII.EMAIL",
+      "verification": {
+       "result": "pass"
+      }
+     },
+     {
+      "page": 1,
+      "reason": "PII.ACCOUNT",
       "verification": {
        "result": "pass"
       }
@@ -2133,6 +2321,14 @@
      },
      {
       "page": 1,
+      "reason": "PII.ACCOUNT",
+      "verification": {
+       "detail": "extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26) (+27 more)",
+       "result": "fail"
+      }
+     },
+     {
+      "page": 1,
       "reason": "PII.CARD",
       "verification": {
        "detail": "extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26); extractable text renders into the region (page content: Tj @op 26) (+12 more)",
@@ -2171,7 +2367,7 @@
        },
        "page": 0,
        "reason_code": "PII.SSN",
-       "timestamp": "2026-11-22T02:13:26.119915Z",
+       "timestamp": "2026-12-18T21:12:35.676121Z",
        "verification": {
         "result": "pass"
        }
@@ -2185,7 +2381,21 @@
        },
        "page": 0,
        "reason_code": "PII.EMAIL",
-       "timestamp": "2026-11-22T02:13:26.119915Z",
+       "timestamp": "2026-12-18T21:12:35.676121Z",
+       "verification": {
+        "result": "pass"
+       }
+      },
+      {
+       "bbox": {
+        "height": 14.399999999999977,
+        "width": 210.80399999999997,
+        "x": 56,
+        "y": 654.4
+       },
+       "page": 1,
+       "reason_code": "PII.ACCOUNT",
+       "timestamp": "2026-12-18T21:12:35.676121Z",
        "verification": {
         "result": "pass"
        }
@@ -2199,7 +2409,7 @@
        },
        "page": 1,
        "reason_code": "PII.CARD",
-       "timestamp": "2026-11-22T02:13:26.119915Z",
+       "timestamp": "2026-12-18T21:12:35.676121Z",
        "verification": {
         "result": "pass"
        }
@@ -2219,7 +2429,7 @@
         "text": "Single version: no earlier saves recoverable"
        },
        {
-        "text": "Page text readable on all 2 pages (no scanned pages)"
+        "text": "Page text readable on all 2 pages"
        },
        {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -2234,7 +2444,7 @@
         "text": "Omitly's detector found no identifiers it recognises in the page text"
        }
       ],
-      "checkedAt": "2026-11-22T02:13:26.119915Z",
+      "checkedAt": "2026-12-18T21:12:35.676121Z",
       "decidedBy": [
        {
         "text": "Decided by: not recorded. The Omitly engine was run directly from the command line."
@@ -2247,10 +2457,10 @@
       "decisions": [],
       "detectionProfile": [
        {
-        "text": "Detection profile: Omitly built-in detector (all regions), revision 1."
+        "text": "Detection profile: Omitly built-in detector (all regions), revision 6."
        },
        {
-        "text": "Profile content SHA-256: 7c8b435d7a44f801a102681a7e5b7e50ae90126119e319fbca00e230b7a9a4f5"
+        "text": "Profile content SHA-256: b469f010217dbcb026117bcfd866cb2c5c4a8ff03b727932725dd70de2ff3832"
        }
       ],
       "information": [],
@@ -2262,7 +2472,7 @@
         "text": "Form fields: none in this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -2283,12 +2493,12 @@
         "text": "Sealed with a one-time key: there is no known fingerprint to compare it with."
        }
       ],
-      "sha256": "c7ae9badd0724e00e76aa6bdbb3d98db18391737ed4e2c6c8d3eeaff5d95f8e7",
-      "sizeBytes": 32719,
+      "sha256": "3c6b8395489728448775a51f46beef2fa7f25f29243a124632e8d89243f2974e",
+      "sizeBytes": 33038,
       "state": "safe_to_send",
       "summary": "Every mandatory check that applies to this file passed. 2 pages checked. 3 of the 15 checks did not apply to this file (below)."
      },
-     "sealFingerprint": "13:b5:e7:3b:a1:cf:88:5a:2b:34:60:d8:aa:8e:8a:b4",
+     "sealFingerprint": "f0:4c:4c:68:3a:10:63:0a:b0:6e:30:e5:c8:3b:57:f1",
      "userVerdict": "safe_to_send",
      "verdict": "pass",
      "warnings": [
@@ -2308,6 +2518,11 @@
       "kind": "email",
       "page": 0,
       "preview": "••••.•••@••••••e.com"
+     },
+     {
+      "kind": "account",
+      "page": 1,
+      "preview": "••••••• ••••••: •••• •••• •••• 1111"
      },
      {
       "kind": "card",
@@ -2350,7 +2565,7 @@
        },
        "page": 0,
        "reason_code": "UNSPECIFIED",
-       "timestamp": "2026-11-22T02:13:26.497269Z",
+       "timestamp": "2026-12-18T21:12:35.986229Z",
        "verification": {
         "result": "pass"
        }
@@ -2370,7 +2585,7 @@
         "text": "Single version: no earlier saves recoverable"
        },
        {
-        "text": "Page text readable on all 2 pages (no scanned pages)"
+        "text": "Page text readable on all 2 pages"
        },
        {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -2382,7 +2597,7 @@
         "text": "Nothing remains under the areas Omitly redacted, and the removed text was not found"
        }
       ],
-      "checkedAt": "2026-11-22T02:13:26.497269Z",
+      "checkedAt": "2026-12-18T21:12:35.986229Z",
       "decidedBy": [
        {
         "text": "Decided by: not recorded. The Omitly engine was run directly from the command line."
@@ -2395,10 +2610,10 @@
       "decisions": [],
       "detectionProfile": [
        {
-        "text": "Detection profile: Omitly built-in detector (all regions), revision 1."
+        "text": "Detection profile: Omitly built-in detector (all regions), revision 6."
        },
        {
-        "text": "Profile content SHA-256: 7c8b435d7a44f801a102681a7e5b7e50ae90126119e319fbca00e230b7a9a4f5"
+        "text": "Profile content SHA-256: b469f010217dbcb026117bcfd866cb2c5c4a8ff03b727932725dd70de2ff3832"
        }
       ],
       "information": [],
@@ -2410,7 +2625,7 @@
         "text": "Form fields: none in this file"
        },
        {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
        },
        {
         "text": "Text inside images is not read: this check does no OCR."
@@ -2430,7 +2645,7 @@
         "pages": [
          2
         ],
-        "text": "Omitly's detector still finds possible identifiers in the redacted file on page 2 (1 value). A person needs to review the file before it is sent."
+        "text": "Omitly's detector still finds possible identifiers in the redacted file on page 2 (2 values). A person needs to review the file before it is sent."
        }
       ],
       "sealKey": [
@@ -2438,12 +2653,12 @@
         "text": "Sealed with a one-time key: there is no known fingerprint to compare it with."
        }
       ],
-      "sha256": "fc3aa1b5af9dbf54a2724d624990baafb1057370cb33baefa9c69f8bd8374bee",
-      "sizeBytes": 32210,
+      "sha256": "2c332cf88febf257f946fa9c96cfd8e90c4edba3dd343dc7ce314b6f707b5848",
+      "sizeBytes": 32309,
       "state": "needs_review",
       "summary": "No problems found, but 1 item needs a person to look at it before this file is sent. 2 pages checked."
      },
-     "sealFingerprint": "fd:17:d0:a4:44:40:ec:d8:67:fe:4d:c9:5d:56:4a:e4",
+     "sealFingerprint": "07:d9:94:b7:e0:c9:25:a9:6a:46:10:fa:d0:d6:f3:24",
      "userVerdict": "needs_review",
      "verdict": "fail",
      "warnings": [

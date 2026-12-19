@@ -56,6 +56,13 @@ export function engine_version(): string;
 export function extract_text(bytes: Uint8Array, masked: boolean): string;
 
 /**
+ * True when this build carries the public development licence key. A release lane requires
+ * `false`: `verify_seal_provenance_trusted()` alone is also true on a debug build with the
+ * dev key (`cfg!(debug_assertions)`), so it cannot prove the production key is baked in.
+ */
+export function licence_key_is_dev(): boolean;
+
+/**
  * Locate literal strings (names, addresses — whatever the caller's own entity
  * recognition turns up) and return their masked positions, the wasm twin of the
  * engine's `find_text`. Lets the standalone MCP offer `locate_text` without a
@@ -73,3 +80,15 @@ export function locate(bytes: Uint8Array, needles_json: string): string;
  * is the whole point: it means the redaction only painted over the data.
  */
 export function scan(bytes: Uint8Array): string;
+
+/**
+ * omitly#2076: the free `verify_seal` command in the browser/npm wasm. The SAME core as the
+ * native CLI (`omitly_seal::verify_seal_json`), so the JSON field names and values are the
+ * `verify_seal` contract's. Errors come back as `{"ok":false,"error":...}`, never a throw.
+ */
+export function verify_seal(bytes: Uint8Array): string;
+
+/**
+ * Exposed so the parity test can compare it with the native release value.
+ */
+export function verify_seal_provenance_trusted(): boolean;

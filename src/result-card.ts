@@ -21,7 +21,9 @@
 
 import { type Outcome } from "./outcome.js";
 import { parseCheckEnvelope, parseCheckVerdict, parseSealEnvelope } from "./replies.js";
-import { engineLine, passSummary, safeText, VISIBLE_TEXT_INFO_PREFIX as VISIBLE_TEXT_LINE_PREFIX, type ResultLike } from "./verdict-rule.js";
+import { engineLine, pagesPhrase, passSummary, safeText, VISIBLE_TEXT_INFO_PREFIX as VISIBLE_TEXT_LINE_PREFIX, type ResultLike } from "./verdict-rule.js";
+/** Moved to verdict-rule.ts (omitly#2057); re-exported so the card's importers are unchanged. */
+export { pagesPhrase };
 
 /** Wording from the desktop Check screen (omitly#1266), the subset the card uses. */
 export const COPY = {
@@ -381,15 +383,6 @@ const KIND_NOUN: Record<string, [string, string]> = {
   account: ["bank account number", "bank account numbers"],
 };
 const OTHER_NOUN: [string, string] = ["other sensitive item", "other sensitive items"];
-
-/** "page 1", "pages 1 and 2", "pages 1, 2 and 5", "12 pages" (more than ten are counted). */
-export function pagesPhrase(pages: number[]): string {
-  const p = [...new Set(pages)].sort((a, b) => a - b);
-  if (p.length === 0) return "";
-  if (p.length === 1) return `page ${p[0]}`;
-  if (p.length > 10) return `${p.length} pages`;
-  return `pages ${p.slice(0, -1).join(", ")} and ${p[p.length - 1]}`;
-}
 
 function listPhrase(parts: string[]): string {
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;

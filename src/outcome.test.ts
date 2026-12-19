@@ -24,7 +24,7 @@ const result = (over: Record<string, unknown> = {}) => ({
 });
 const check = (over: Partial<CheckLeg> = {}): CheckLeg => ({ verdict: "safe_to_send", blocking: false, reasonCode: null, result: result() as any, ...over });
 const scan = (over: Partial<ScanLeg> = {}): ScanLeg => ({
-  engine: "native", total: 0, survivors: 0, topComplete: true, covComplete: true, notScanned: [], pagesFailed: 0, listsNonEmpty: false, embeddedStreamsFailed: 0, flagsSet: false, ...over,
+  engine: "native", total: 0, survivors: 0, topComplete: true, covComplete: true, notScanned: [], pagesFailed: 0, listsNonEmpty: false, embeddedStreamsFailed: 0, largeImagePages: [], unmeasuredPages: [], flagsSet: false, ...over,
 });
 const run = (c: CheckLeg = check(), s: ScanLeg = scan(), caps?: any[], snap = SNAP) => passOutcome({ check: c, scan: s, snapshotSha256: snap, caps });
 const issued = (x: ReturnType<typeof run>): Issued => {

@@ -15,7 +15,8 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
@@ -55,7 +56,7 @@ const wasmAsFind = (r: any) => ({
 /** Expected outcome per test PDF: the real engine's verdict beside what its own scan found. The same table
  *  holds for the native engine and the wasm (they are one Rust function). */
 const OUTCOME: Record<string, string> = {
-  "tests/fixtures/sample.pdf": "needs_review", // engine: Needs Review itself since omitly#1930 (3 visible values), and the scan lists the same 3
+  "tests/fixtures/sample.pdf": "needs_review", // engine: Needs Review itself since omitly#1930 (4 visible values since omitly#2043), and the scan lists the same 4
   "tests/fixtures/covered-text.pdf": "not_a_pass", // text under a box: blocking
   "tests/fixtures/invisible-text.pdf": "needs_review",
   "tests/fixtures/encrypted-aes256-survivor.pdf": "incomplete", // nothing could be read
@@ -66,6 +67,8 @@ const OUTCOME: Record<string, string> = {
   // The check refuses it unread (`input_too_large`), but the scan lists the survivor: a failed redaction.
   "(generated: tests/fixtures/covered-text.pdf plus a 66 MiB unreferenced stream)": "not_a_pass",
   "tests/fixtures/clean-text.pdf": "safe_to_send", // the positive control (contract T17): the only golden that reaches a pass
+  // omitly#2057 (contract C6b): a pasted 300 x 129 pt image beside real text. The engine's check says Safe to Send; the server caps it (W18).
+  "omitly-mcp/tests/fixtures/large-image-2057/E-pasted-300x129.pdf": "needs_review",
   // The redaction's own output carries the engine's bound report: the check relied on it (C2b, W6), so it is needs_review (T16, T17b).
   "(redact_entities output of tests/fixtures/sample.pdf)": "needs_review",
 };
@@ -88,7 +91,8 @@ test("native goldens: every real `find` reply is read, and says what its content
     const p = parseScanReply(e.reply, { narrowed: Boolean(e.regions) });
     assert.equal(p.ok, true, `${e.pdf}: ${p.ok ? "" : p.reason}`);
     if (p.ok) {
-      assert.equal(p.value.clean, p.value.total === 0, e.pdf);
+      // omitly#2011: `clean` also needs a complete scan (a file nothing could be read from has no findings and is not clean).
+      assert.equal(p.value.clean, p.value.total === 0 && e.reply.scan_complete === true, e.pdf);
       assert.equal(p.value.scanComplete, e.reply.scan_complete, e.pdf);
     }
   }
@@ -116,7 +120,7 @@ test("native goldens: every real `check` reply is read, and every outcome is the
   assert.equal(sample.result.state, "needs_review");
   assert.equal(sample.result.blocking, false);
   assert.equal(sample.result.summary, "Sensitive-looking text is visible in this file. Review it before sending.");
-  assert.ok(sample.result.review.some((i: any) => i.text.startsWith("Sensitive-looking text is visible on pages 1 and 2 (3 values)")), "the line is in review");
+  assert.ok(sample.result.review.some((i: any) => i.text.startsWith("Sensitive-looking text is visible on pages 1 and 2 (4 values)")), "the line is in review");
   assert.ok(!sample.result.information.some((i: any) => i.text.startsWith("Sensitive-looking text is visible")), "and no longer in information");
   // Positive control: the engine's Safe to Send is real, and clean-text.pdf reaches a pass through the whole pipeline.
   const clean = native.check.find((e: any) => e.pdf === "tests/fixtures/clean-text.pdf").reply.check;
@@ -233,26 +237,103 @@ test("native `find` sends under_redaction on page regions only (main.rs do_find)
   assert.equal(parseScanReply({ ...sample, regions: [{ ...sample.regions[0], under_redaction: "yes" }] }).ok, false);
 });
 
-test("[real engines] the goldens are what the built engines send today (no drift)", { skip: skipEngine }, () => {
-  const run = (req: unknown) => JSON.parse(spawnSync(ENGINE!, [], { input: JSON.stringify(req), encoding: "utf8", maxBuffer: 1 << 26 }).stdout);
-  const keys = (o: any): string[] => Object.keys(o).sort();
-  const covered = path.join(WORKSPACE, "tests", "fixtures", "covered-text.pdf");
-  const find = run({ command: "find", pdfPath: covered });
-  const golden = native.find.find((e: any) => e.pdf === "tests/fixtures/covered-text.pdf").reply;
-  assert.deepEqual(keys(find), keys(golden));
-  assert.deepEqual(keys(find.coverage), keys(golden.coverage));
-  assert.deepEqual(find, golden);
-  const check = run({ command: "check", pdfPath: covered }).check;
-  delete check.report;
-  const gc = native.check.find((e: any) => e.pdf === "tests/fixtures/covered-text.pdf").reply.check;
-  assert.deepEqual(keys(check.result), keys(gc.result));
-  assert.equal(check.verdict, gc.verdict);
-  assert.equal(parseCheckVerdict(check).ok, true);
-  const w = createRequire(import.meta.url)(path.join(HERE, "..", "wasm", "leakcheck_wasm.js"));
-  const scan = JSON.parse(w.scan(new Uint8Array(readFileSync(covered))));
-  const gs = wasm.scan.find((e: any) => e.pdf === "tests/fixtures/covered-text.pdf").reply;
-  assert.deepEqual(keys(scan), keys(gs));
-  assert.deepEqual(keys(scan.coverage), keys(gs.coverage));
+// ---- no drift: every captured reply is what the built engines send today (omitly#2081) ----------------------------------------------------------------
+//
+// These goldens are replayed by many tests as "what the real engine says". An engine change that moves a verdict, a finding or a review line
+// makes them stale without failing anything unless they are compared with the live engines: until omitly#2081 this compared one PDF
+// (covered-text.pdf) and two of its fields. It now compares EVERY reply it can re-run, whole, with a short list of what legitimately differs:
+//   - `checkedAt`: the clock of the run that made the reply (masked on both sides);
+//   - `report`: the audit v2 report a check carries, which the capture elides because the server never reads it (dropped from the live side).
+// Nothing else is masked: a changed count, preview, coordinate, verdict, review line, hash or key fingerprint fails.
+// To refresh after an intended engine change: `cargo build -p omitly-cli && (cd omitly-mcp && npm run build:wasm) && node omitly-mcp/src/testing/capture-goldens.mjs`,
+// then explain every changed value (git log -S on the cause) before committing it: a golden is an oracle, not a snapshot to accept.
+const OUTPUT_GOLDEN = "(redact_entities output of tests/fixtures/sample.pdf)";
+/** Generated entries that are not re-run, each for a stated reason. Any other entry named "(...)" that has no source file fails by name in the tests below. */
+const NOT_RERUN = {
+  // generated by the capture (covered-text.pdf plus a 66 MiB stream: pdf-lib stamps its own dates into it, so its hash is not reproducible)
+  big: "(generated: tests/fixtures/covered-text.pdf plus a 66 MiB unreferenced stream)",
+};
+const VOLATILE = "<per run>";
+const comparable = (reply: any): any => JSON.parse(JSON.stringify(reply, (k, v) => (k === "checkedAt" ? VOLATILE : v)));
+const dropReport = (reply: any): any => {
+  if (reply?.check) delete reply.check.report;
+  if (reply?.report) delete reply.report;
+  return reply;
+};
+/** The file a golden entry was made from: a repository file, or the committed redaction output. Undefined for a generated one. */
+const sourceOf = (pdf: string): string | undefined => {
+  if (pdf === OUTPUT_GOLDEN) return path.join(GOLDENS, "redact-entities-output.pdf");
+  if (pdf === NOT_RERUN.big || pdf.startsWith("(")) return undefined;
+  return path.join(WORKSPACE, pdf);
+};
+/**
+ * The array sections of a golden file must be exactly the ones a drift test re-runs plus the ones it states it does not (and why). A section nobody
+ * thought about, added to a golden file by the capture, fails here by name instead of going uncompared.
+ */
+const assertEverySectionIsAccounted = (name: string, golden: any, rerun: string[], notRerun: string[]) => {
+  const present = Object.keys(golden).filter((k) => Array.isArray(golden[k])).sort();
+  assert.deepEqual(present, [...rerun, ...notRerun].sort(), `${name}: a golden section no drift test re-runs or explicitly excludes`);
+};
+const WASM_JS = path.join(HERE, "..", "wasm", "leakcheck_wasm.js");
+const skipWasm = !existsSync(WASM_JS) && !process.env.CI ? "no wasm build (run `npm run build:wasm`)" : false;
+
+test("[real wasm] every captured scan and check is what the built wasm sends today (no drift, every file)", { skip: skipWasm }, () => {
+  const w = createRequire(import.meta.url)(WASM_JS);
+  let compared = 0;
+  const skipped: string[] = [];
+  for (const [kind, entries] of [["scan", wasm.scan], ["check", wasm.check]] as const) {
+    for (const e of entries) {
+      const file = sourceOf(e.pdf);
+      if (!file) {
+        skipped.push(`${kind} ${e.pdf}`);
+        continue;
+      }
+      const live = JSON.parse(w[kind](new Uint8Array(readFileSync(file))));
+      assert.deepEqual(comparable(dropReport(live)), comparable(e.reply), `wasm ${kind} ${e.pdf}: the golden is stale (recapture it, and explain each change)`);
+      compared++;
+    }
+  }
+  // The locate golden too (a different call, same engine).
+  for (const e of wasm.locate) {
+    const live = JSON.parse(w.locate(new Uint8Array(readFileSync(path.join(WORKSPACE, e.pdf))), JSON.stringify(e.needles)));
+    assert.deepEqual(live, e.reply, `wasm locate ${e.pdf}`);
+    compared++;
+  }
+  assert.deepEqual(skipped, [`scan ${NOT_RERUN.big}`, `check ${NOT_RERUN.big}`], "only the generated big file is not re-run: any other entry without a source file is named here");
+  assert.ok(compared > 0);
+  assertEverySectionIsAccounted("wasm.json", wasm, ["scan", "check", "locate"], []);
+});
+
+test("[real engines] every captured native find, check, verify_seal and locate_text is what the built omitly-redact sends today (no drift, every file)", { skip: skipEngine }, () => {
+  // A throwaway data directory: nothing here may touch a real licence or trial state. These four commands read the file and write nothing.
+  const dir = mkdtempSync(path.join(tmpdir(), "omitly-drift-"));
+  try {
+    const run = (req: unknown) =>
+      JSON.parse(spawnSync(ENGINE!, [], { input: JSON.stringify(req), env: { ...process.env, OMITLY_DATA_DIR: path.join(dir, "data") }, encoding: "utf8", maxBuffer: 1 << 26 }).stdout);
+    let compared = 0;
+    const skipped: string[] = [];
+    for (const command of ["find", "check", "verify_seal", "locate_text"] as const) {
+      for (const e of native[command]) {
+        const file = sourceOf(e.pdf);
+        if (!file) {
+          skipped.push(`${command} ${e.pdf}`);
+          continue;
+        }
+        const req: any = { command, pdfPath: file };
+        if (e.regions) req.regions = e.regions;
+        if (e.texts) req.texts = e.texts;
+        assert.deepEqual(comparable(dropReport(run(req))), comparable(e.reply), `native ${command} ${e.pdf}${e.regions ? ` regions=${JSON.stringify(e.regions)}` : ""}: the golden is stale (recapture it, and explain each change)`);
+        compared++;
+      }
+    }
+    assert.deepEqual(skipped, [`find ${NOT_RERUN.big}`, `check ${NOT_RERUN.big}`], "only the generated big file is not re-run: any other entry without a source file is named here");
+    assert.ok(compared > 0);
+    // `verify`, `redact` and `redact_entities` are not re-run: a redaction needs qpdf (a plain Node image has none) and writes a new key, time and hash every run;
+    // `verify` reads the sidecar of such a run. They are recaptured together with redact-entities-output.pdf, by capture-goldens.mjs.
+    assertEverySectionIsAccounted("native.json", native, ["find", "check", "verify_seal", "locate_text"], ["verify", "redact", "redact_entities"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---- the test stubs say what the real engine says (review: Kimi LOW) ---------------------------------------------
@@ -313,4 +394,26 @@ test("native goldens: the real redaction audits (a v2 pass, and a real review_re
   writeFileSync(doc, "x");
   const fake = runStub("fake-engine.mjs", { command: "redact", pdfPath: doc, outputPath: path.join(dir, "out.txt"), regions: [{ page: 0, x: 1, y: 2, width: 3, height: 4 }] });
   assert.equal(parseRedactAudit(fake.audit).ok, true);
+});
+
+// omitly#2057 step 2 (engine): every real scan reply, native and wasm, carries `coverage.large_image_pages`
+// (a page-number list, sorted, distinct, inside `raster_pages` and outside `raster_only_pages`). Every test PDF of
+// the repository is `[]`: none holds a large image beside text (the image-only scan, au-corpus 05, is held by
+// `raster_only_pages` already, so it is not listed here too). The strict parsers read the key from MR B on.
+test("goldens: every real scan reply carries large_image_pages, empty for the repository's test PDFs except E", () => {
+  const covs: { where: string; cov: any }[] = [
+    ...native.find.map((e: any) => ({ where: `native find ${e.pdf}`, cov: e.reply.coverage })),
+    ...wasm.scan.map((e: any) => ({ where: `wasm scan ${e.pdf}`, cov: e.reply.coverage })),
+  ];
+  assert.ok(covs.length >= 18);
+  for (const { where, cov } of covs) {
+    assert.ok(Array.isArray(cov.large_image_pages), `${where}: large_image_pages is present`);
+    // omitly#2057 MR B: `[]` for every golden except E, the pasted image beside text (contract C6b).
+    assert.deepEqual(cov.large_image_pages, where.includes("large-image-2057/E-pasted") ? [0] : [], where);
+    const sorted = [...cov.large_image_pages].sort((a: number, b: number) => a - b);
+    assert.deepEqual(cov.large_image_pages, sorted, where);
+    for (const p of cov.large_image_pages) {
+      assert.ok(cov.raster_pages.includes(p) && !cov.raster_only_pages.includes(p), where);
+    }
+  }
 });

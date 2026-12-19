@@ -84,7 +84,7 @@ test("an embedded report's positive verdict is reworded beside a verdict that is
 });
 
 test("a scan reply that contradicts itself is an error, never a pass; a consistent one gives facts", () => {
-  const r = (x) => ({ ok: true, regions: [], survivors: [], off_page: [], total_findings: 0, clean: true, count: 0, scan_complete: true, coverage: { pages_total: 1, pages_scanned: 1, pages_failed: [], not_scanned: [], prior_revisions_scanned: false, metadata_scanned: false, acroform_scanned: false, attachments_scanned: false, form_xobjects_scanned: 0, annotation_appearances_scanned: 0, raster_pages: [], raster_only_pages: [], survivor_pages_failed: [], prior_revisions_failed: [], embedded_streams_failed: 0, acroform_tree_incomplete: false, xmp_stream_unread: false, attachment_content_unread: false, attachment_tree_unread: false, scan_complete: true }, ...x });
+  const r = (x) => ({ ok: true, regions: [], survivors: [], off_page: [], total_findings: 0, clean: true, count: 0, scan_complete: true, coverage: { pages_total: 1, pages_scanned: 1, pages_failed: [], not_scanned: [], prior_revisions_scanned: false, metadata_scanned: false, acroform_scanned: false, attachments_scanned: false, form_xobjects_scanned: 0, annotation_appearances_scanned: 0, raster_pages: [], raster_only_pages: [], large_image_pages: [], survivor_pages_failed: [], prior_revisions_failed: [], embedded_streams_failed: 0, acroform_tree_incomplete: false, xmp_stream_unread: false, attachment_content_unread: false, attachment_tree_unread: false, scan_complete: true }, ...x });
   const reg = { page: 0, x: 1, y: 2, width: 3, height: 4, kind: "email", preview: "•••" };
   for (const bad of [
     r({ clean: true, regions: [reg], count: 1 }),

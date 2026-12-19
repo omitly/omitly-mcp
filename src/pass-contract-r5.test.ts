@@ -193,6 +193,8 @@ const BLOCKING_DISCLOSURES = [
 /** Disclosures that do NOT deny completion (detect.rs: they are not inputs of `scan_complete`). */
 const LEGITIMATE_LIMITS = [
   "text drawn as raster images (needs OCR)",
+  // omitly#2057: the engine sends it only with a non-empty `large_image_pages` (the loop below sets the key for it).
+  "large images were not checked (no OCR)",
   "text in font(s) \"F1\" that may be drawn as different characters than the text read (a code's glyph is a digit under a letter, a different digit, or the font's .notdef glyph): not verified as drawn",
 ];
 
@@ -206,6 +208,10 @@ test("3: scan_complete true beside a not_scanned disclosure that denies completi
   for (const line of LEGITIMATE_LIMITS) {
     const g = sample();
     g.coverage.not_scanned = [line];
+    if (line.startsWith("large images")) {
+      g.coverage.raster_pages = [0];
+      g.coverage.large_image_pages = [0];
+    }
     assert.equal(parseScanReply(g).ok, true, `a legitimate limit: ${line.slice(0, 40)}`);
   }
   const r = await rig();
@@ -243,6 +249,10 @@ test("3: scan_complete true beside a not_scanned disclosure that denies completi
   for (const line of LEGITIMATE_LIMITS) {
     const g = sample();
     g.coverage.not_scanned = [line];
+    if (line.startsWith("large images")) {
+      g.coverage.raster_pages = [0];
+      g.coverage.large_image_pages = [0];
+    }
     assert.equal(cjs.parseScanReply(g).ok, true, `bundle limit: ${line.slice(0, 40)}`);
   }
 });
@@ -302,7 +312,7 @@ test("5: a real check that lists visible values beside an empty, complete scan i
   const sampleCheck = () => {
     const c = realSample();
     const [line, ...restReview] = c.result.review;
-    assert.ok(line.text.startsWith("Sensitive-looking text is visible on pages 1 and 2 (3 values)") && restReview.length === 0, "the real check lists 3 visible values, as its only review item");
+    assert.ok(line.text.startsWith("Sensitive-looking text is visible on pages 1 and 2 (4 values)") && restReview.length === 0, "the real check lists 4 visible values (omitly#2043: the account label over the card number is a fourth), as its only review item");
     c.verdict = "safe_to_send";
     c.result.state = "safe_to_send";
     c.result.summary = "Every mandatory check that applies to this file passed. 2 pages checked. 6 of the 15 checks did not apply to this file (below).";
@@ -311,7 +321,7 @@ test("5: a real check that lists visible values beside an empty, complete scan i
     return { ok: true, check: c };
   };
   const lines = sampleCheck().check.result.information.map((i: any) => i.text);
-  assert.ok(lines.some((t: string) => t.startsWith("Sensitive-looking text is visible on pages 1 and 2 (3 values)")), "the check lists 3 visible values beside its Safe to Send");
+  assert.ok(lines.some((t: string) => t.startsWith("Sensitive-looking text is visible on pages 1 and 2 (4 values)")), "the check lists 4 visible values beside its Safe to Send");
   const emptyScan = clone(native.find.find((e: any) => e.pdf.endsWith("invisible-text.pdf")).reply);
   assert.equal(emptyScan.total_findings, 0);
   const r = await rig();
@@ -322,13 +332,13 @@ test("5: a real check that lists visible values beside an empty, complete scan i
     assert.doesNotMatch(textOf(res), POSITIVE, textOf(res));
     assert.equal(res.structuredContent, undefined, "no structured result");
     assert.match(textOf(res), /disagree/);
-    // Positive controls: the same check beside the scan that found the 3 values is a result (not a pass); a standalone check is valid.
+    // Positive controls: the same check beside the scan that found the 4 values is a result (not a pass); a standalone check is valid.
     const found = clone(native.find.find((e: any) => e.pdf.endsWith("tests/fixtures/sample.pdf") && !e.regions).reply);
     r.script({ find: found, check: sampleCheck() });
     const both = await r.call("check_redaction");
     assert.equal(both.isError, false);
     assert.equal(both.structuredContent.outcome, "needs_review");
-    // The REAL sample.pdf check (Needs Review, the line in `review`) beside the scan that found the 3 values is the same result.
+    // The REAL sample.pdf check (Needs Review, the line in `review`) beside the scan that found the 4 values is the same result.
     r.script({ find: found, check: { ok: true, check: realSample() } });
     const real = await r.call("check_redaction");
     assert.equal(real.isError, false, textOf(real));
@@ -378,15 +388,17 @@ test("6: the seal envelope's outcome must be one the seal table issues: a missin
 
 test("7: a native find asked for `regions: []` lists the generic kinds only and keeps the unfiltered total; that real reply is read (main.rs:822-831, detect.rs:2875-2880)", async () => {
   const golden = clone(native.find.find((e: any) => e.regions && e.regions.length === 0).reply);
-  assert.deepEqual(golden.regions.map((x: any) => x.kind), ["email", "card"], "sample.pdf: Rust lists email and card");
-  assert.equal(golden.total_findings, 3, "and keeps the unfiltered total");
+  // `account` is a generic kind (pii-patterns.json `region: "generic"`, omitly#2043), so the narrowing keeps it: sample.pdf's
+  // `Account number: 4111 1111 1111 1111` is an account finding beside the card finding over the same digits.
+  assert.deepEqual(golden.regions.map((x: any) => x.kind), ["email", "account", "card"], "sample.pdf: Rust lists email, account and card");
+  assert.equal(golden.total_findings, 4, "and keeps the unfiltered total (ssn is not generic)");
   assert.equal(parseScanReply(golden, { narrowed: true }).ok, true);
   const r = await rig();
   try {
     r.script({ find: golden });
     const res = await r.call("find_sensitive_regions", { regions: [] });
     assert.ok(!res.isError, textOf(res));
-    assert.equal(res.structuredContent.count, 2);
+    assert.equal(res.structuredContent.count, 3);
     // Not asking for a narrowing: the same reply is a count that disagrees with its list.
     const plain = await r.call("find_sensitive_regions");
     assert.equal(plain.isError, true);
@@ -445,20 +457,20 @@ test("K1: a survivor-only scan beside an engine Safe to Send is a failed redacti
 
 // ---- K2 [LOW, Kimi]: a narrowed native find says what it lists ---------------------------------------------------------------------
 
-test("K2: a narrowed native find's NOT A PASS count and its note agree: '3 found', '2 listed of 3' (real regions: [\"au\"] golden)", async () => {
+test("K2: a narrowed native find's NOT A PASS count and its note agree: '4 found', '3 listed of 4' (real regions: [\"au\"] golden)", async () => {
   const golden = clone(native.find.find((e: any) => e.regions && e.regions[0] === "au").reply);
-  assert.equal(golden.total_findings, 3);
-  assert.equal(golden.regions.length, 2);
+  assert.equal(golden.total_findings, 4);
+  assert.equal(golden.regions.length, 3);
   const r = await rig();
   try {
     r.script({ find: golden });
     const res = await r.call("find_sensitive_regions", { regions: ["au"] });
     const text = textOf(res);
     assert.ok(!res.isError, text);
-    assert.match(text, /^⚠️ NOT A PASS — 3 sensitive item\(s\) found[.;]/, text);
-    assert.match(text, /Found 2 candidate region\(s\)/);
-    assert.match(text, /Note: Narrowed to the requested regions: 2 of 3 item\(s\) found are listed/, text);
-    assert.match(res.structuredContent.note, /2 of 3/);
+    assert.match(text, /^⚠️ NOT A PASS — 4 sensitive item\(s\) found[.;]/, text);
+    assert.match(text, /Found 3 candidate region\(s\)/);
+    assert.match(text, /Note: Narrowed to the requested regions: 3 of 4 item\(s\) found are listed/, text);
+    assert.match(res.structuredContent.note, /3 of 4/);
     // Not narrowed: no note, and the count is the list.
     r.script({ find: clone(native.find.find((e: any) => e.pdf.endsWith("sample.pdf") && !e.regions).reply) });
     const plain = await r.call("find_sensitive_regions");

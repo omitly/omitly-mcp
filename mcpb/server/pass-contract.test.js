@@ -24,7 +24,7 @@ const skip = existsSync(NODE_MODULES) ? false : "no node_modules (run npm ci)";
 // Every key the wasm scan sends (contract C6): a reply that lacks one is no scan reply.
 const COV = {
   pages_total: 1, pages_scanned: 1, pages_failed: [], not_scanned: [], prior_revisions_scanned: false, metadata_scanned: false, acroform_scanned: false, attachments_scanned: false,
-  form_xobjects_scanned: 0, annotation_appearances_scanned: 0, raster_pages: [], raster_only_pages: [], survivor_pages_failed: [], prior_revisions_failed: [], embedded_streams_failed: 0,
+  form_xobjects_scanned: 0, annotation_appearances_scanned: 0, raster_pages: [], raster_only_pages: [], large_image_pages: [], survivor_pages_failed: [], prior_revisions_failed: [], embedded_streams_failed: 0,
   acroform_tree_incomplete: false, xmp_stream_unread: false, attachment_content_unread: false, attachment_tree_unread: false, scan_complete: true,
 };
 const scan = (over = {}) => ({ ok: true, scan_complete: true, count: 0, clean: true, total_findings: 0, by_kind: {}, leaks: [], survivors: [], off_page: [], coverage: { ...COV }, error: null, ...over });
@@ -287,7 +287,7 @@ test("round 6 (bundle): survivors beside an engine refusal give a consistent blo
   assert.equal(out.reason_code, null, "a reason code is legal only with Cannot Verify");
   assert.ok(out.result.notChecked.some((i) => /larger than this checker accepts/.test(i.text)), "the refusal evidence is kept");
   assert.equal(parseCheckVerdict(out).ok, true, "the promoted verdict passes the contract");
-  assert.equal(passOutcome({ check: { verdict: refusal.verdict, blocking: false, reasonCode: refusal.reason_code, result: refusal.result }, scan: { engine: "wasm", total: 2, survivors: 1, topComplete: true, covComplete: true, notScanned: [], pagesFailed: 0, listsNonEmpty: true, embeddedStreamsFailed: 0, flagsSet: false }, snapshotSha256: "b".repeat(64) }).outcome, "not_a_pass", "an empty digest is allowed under C3 for an input_too_large refusal");
+  assert.equal(passOutcome({ check: { verdict: refusal.verdict, blocking: false, reasonCode: refusal.reason_code, result: refusal.result }, scan: { engine: "wasm", total: 2, survivors: 1, topComplete: true, covComplete: true, notScanned: [], pagesFailed: 0, listsNonEmpty: true, embeddedStreamsFailed: 0, largeImagePages: [], unmeasuredPages: [], flagsSet: false }, snapshotSha256: "b".repeat(64) }).outcome, "not_a_pass", "an empty digest is allowed under C3 for an input_too_large refusal");
   // The same promotion in the full server's rule (when the build is present).
   const built = path.join(__dirname, "..", "..", "dist", "verdict-rule.js");
   if (!existsSync(built)) return t.skip("no dist/verdict-rule.js (run tsc)");

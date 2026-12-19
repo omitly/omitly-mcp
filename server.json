@@ -6,12 +6,12 @@
     "url": "https://github.com/omitly/omitly-mcp",
     "source": "github"
   },
-  "version": "5.6.9",
+  "version": "5.7.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "omitly-mcp",
-      "version": "5.6.9",
+      "version": "5.7.1",
       "transport": {
         "type": "stdio"
       }

@@ -1,6 +1,6 @@
 # omitly-mcp pass contract (omitly#1864)
 
-**v0.2.5**, 2026-11-19 (v0.2 plus the Errata v0.2.1 to v0.2.5 sections at the end). It supersedes v0.1 and resolves the EGM review
+**v0.2.6**, 2026-12-08 (v0.2 plus the Errata v0.2.1 to v0.2.6 sections at the end). It supersedes v0.1 and resolves the EGM review
 (`scratchpad/egm-pass-contract.md`: B1–B8, M1–M13, Nits) and the owner's decisions of 16 Nov (§9).
 It is written against `feat/1864-r4-rebased` at f179b998. Line numbers are pinned to that commit;
 expect drift on a rebased branch.
@@ -118,7 +118,9 @@ both legs.
     `not_scanned`, `scan_complete`.
   - **wasm**: those 13 plus `survivor_pages_failed`, `prior_revisions_failed`,
     `embedded_streams_failed`, `acroform_tree_incomplete`, `xmp_stream_unread`,
-    `attachment_content_unread`, `attachment_tree_unread`. These match the wasm.json reply.
+    `attachment_content_unread`, `attachment_tree_unread`, and (v0.2.6) `large_image_pages`. These match the wasm.json reply.
+    `large_image_pages` is **not** in the native list: that list names keys that must be present, and a native
+    engine from before the field must still be read (C6b (2)).
 
   A missing required key is a parse failure. PASS requires all of:
   - `pages_failed`, `raster_only_pages`, `survivor_pages_failed` and `prior_revisions_failed` are
@@ -128,6 +130,24 @@ both legs.
 
   `*_scanned: false` means "not present in this file" and **never** denies. The invisible-text and
   covered-text fixtures have `metadata_scanned: false`.
+- **C6b. No large image** (omitly#2057). A page caps at `needs_review` when either of these holds.
+  (1) It is listed in `coverage.large_image_pages`. The engine lists a page that is not image-only when one of these is true of the
+  images it paints, as boxes in default user space (the unit square under the CTM, not clipped):
+  - a cluster, formed by joining boxes whose per-axis gap is at most 12 pt, has a bounding box of at least 15,000 pt²;
+  - the boxes' summed area is at least 30,000 pt²;
+  - it paints more than 512 boxes;
+  - its images cannot be measured: an unproven walk; an unfollowed one (any depth, cycle, decode, budget or operator limit); a name,
+    reference or subtype it cannot classify; a non-finite or inexact matrix, including any `cm` before an inline image; more than 512
+    boxes; no box although the page paints an image; or a `/UserUnit` that is unreadable or not 1.
+
+  The key is required from wasm. A present key must be sorted, distinct, inside `raster_pages` and outside `raster_only_pages`, and
+  must agree with the line `large images were not checked (no OCR)`: the line appears exactly once when the key is non-empty and not
+  at all otherwise. Anything else is row 0.
+  (2) The native reply lacks the key, and the page is in `raster_pages` but not in `raster_only_pages` (W19).
+
+  This caps at `needs_review`, never `incomplete`. A complete scan read the page's text; only the images went unchecked. The cap does
+  not change `scan_complete`. The rule is a screen against accidental disclosure (a pasted screenshot, a scan dropped into a letter), not a
+  bypass-proof control: images below the thresholds pass (design note §3.4).
 - **C7. No engine warning** (§5). It applies only to replies that carry `warnings`: the redact
   audit, the sidecar `verify` and the seal replies. The check and scan replies have no `warnings`,
   so C7 is not a `check_redaction` condition.
@@ -142,7 +162,7 @@ both legs.
 |---|---|---|
 | 0 | Parse failure or contradiction, C3 mismatch, C8 disagreement, or the check could not run (`check_unavailable`, `result_invalid`) | execution failure: `isError: true`, text only, **no `structuredContent`** |
 | 1 | A failed redaction: a blocking check verdict, `survivors.length > 0`, or a §3 surface rule that names `not_a_pass` | `not_a_pass` |
-| 2 | Items a person must look at: findings, a non-blocking Needs Review, C2b, an engine warning, or a §3 surface rule that names `needs_review` | `needs_review` |
+| 2 | Items a person must look at: findings, a non-blocking Needs Review, C2b, an image C6b lists (W18, W19), an engine warning, or a §3 surface rule that names `needs_review` | `needs_review` |
 | 3 | PASS (C1–C8) | `safe_to_send` |
 | 4 | Anything else: Cannot Verify, an incomplete scan, a denying or unknown disclosure, a typed coverage failure, or a tool that cannot establish safety | `incomplete` |
 
@@ -188,6 +208,10 @@ Changes, all tonight:
   schema's two-way refine (index.ts:1100-1102) stays as it is.
 - **Text.** `issued.lead` replaces `notAPassLine` (index.ts:1194). The other text sites change as
   listed in §6.2.
+- **Structured count (v0.2.6).** `coverage.pagesWithLargeImages` is a normative field, appended after `pagesFailedCount`: the number
+  of pages `coverage.large_image_pages` lists (C6b (1)), or `null` when a native engine lacked the key (C6b (2)). Invariant: a count
+  above 0 never appears beside an outcome better than `needs_review`; the output schema's refinement and the bundle's
+  `structuredViolation` refuse such a result.
 - **Description.** Remove "safe_to_send (every check that applies to this file passed ...)" from
   the description (index.ts:2377-2386). Replace it with: "`outcome` is the only verdict field.
   `safe_to_send` is given only when the engine's check passed, the scan read the whole file and
@@ -376,6 +400,9 @@ Delete the look derivation in `buildCheckModel` (result-card.ts:482-501) and in 
 (:640-709). The latter includes the v2 green branch at :678-687.
 
 **Envelopes.**
+- (v0.2.6) `parseCheckEnvelope` reads `coverage.pagesWithLargeImages` as absent (an older server), `null` or a count, and refuses any
+  outcome better than `needs_review` (`safe_to_send` or `incomplete`) beside a count above 0. Under the order a count above 0 cannot
+  give `incomplete`, so this only refuses a forged envelope.
 - `parseCheckEnvelope` keeps its shape checks. It replaces the recompute (replies.ts:593-600) with
   two rules: `outcome` must be in OUTCOMES, and `outcome === "safe_to_send"` implies
   `verdict.verdict === "safe_to_send"` and `scanComplete && clean`.
@@ -400,9 +427,8 @@ minor: verify with a before/after screenshot.
 
 ## 4. Disclosures: two sets
 
-Every `not_scanned` line comes from `scan_document_with_flags` (detect.rs:4524; struct built at
-:4614). It is either built at :4647-4755 or passed through from `scan_nonpage_detail` at :4742.
-`scan_complete` is computed at detect.rs:4599-4612. Wasm and native share these strings
+Every `not_scanned` line comes from `scan_document_with_flags` (detect.rs:6514, at `ba2958ed`; the line numbers in this section are pinned to it). It is either built at :6690-6800 or passed through from `scan_nonpage_detail`.
+`scan_complete` is computed at detect.rs:6631. Wasm and native share these strings
 (leakcheck-wasm lib.rs:111-141).
 
 **Set 1, `ENGINE_INCOMPLETE_DISCLOSURES` (parser).**
@@ -414,28 +440,30 @@ Every `not_scanned` line comes from `scan_document_with_flags` (detect.rs:4524; 
 - Changes: rename it, and add the 3869 pattern in all three copies. Its role is unchanged.
 
 **Set 2, `BENIGN_DISCLOSURES` (contract module).** Exact string equality against the raw engine
-line. It holds one entry: `text drawn as raster images (needs OCR)` (detect.rs:4669). Every other
-line, including unknown ones, fails C5. A line that fails C5 gives `incomplete`, or `needs_review`
+line. It holds two entries, both benign for C5 because C6b decides whether the images cap the outcome:
+`text drawn as raster images (needs OCR)` (detect.rs, the generic line) and `large images were not checked (no OCR)` (detect.rs,
+directly after it; v0.2.6). Every other line, including unknown ones, fails C5. A line that fails C5 gives `incomplete`, or `needs_review`
 when there are findings.
 
 | detect.rs | Line (prefix) | Engine sets `scan_complete: false` | Set 1 | C5 | Text label (§6.3) |
 |---|---|---|---|---|---|
-| 4660-4666 | `{n} page(s) are effectively image-only` | yes | yes | deny | "pages that are images only" |
-| 4669 | `text drawn as raster images (needs OCR)` | no | no | **benign** | "text drawn as images (not OCR'd)" |
-| 4671-4675 | `CID/Identity-H text with a code not covered` | yes | yes | deny | "text in a font that could not be decoded" |
-| 4684-4693 | `text in font(s) ... not verified as drawn` | **no** | no | **deny** (owner Q4) | "text whose drawn characters could not be confirmed" |
-| 4694-4698 | `Type0/CID text using a named encoding` | yes | yes | deny | "text in a font that could not be decoded" |
-| 4700-4704 | `{n} embedded content stream(s) that failed` | yes | yes | deny | "content streams that could not be read" |
-| 4706-4710 | `{n} Form XObject(s) showing text in a font set by the page` | yes | yes | deny | "form text that may be misread" |
-| 4713 | `embedded-file attachment name tree` | yes | yes | deny | "attachments that could not be listed" |
-| 4715-4721 | `{n} page(s) could not be fully checked for text surviving` | yes | yes | deny | "pages where text under a mark could not be checked" |
-| 4729-4735 | `{n} prior (superseded) revision(s)` | yes | yes | deny | "earlier versions that could not be read" |
-| 4745-4752 | `the file's structure (...) did not read the same way twice` | yes | yes | deny | "parts of the file structure" |
-| 3823 (via 3797) | `AcroForm field tree deeper than 16 levels` | yes (:4605) | yes | deny | "form fields nested too deep" |
-| 3869-3871 | `document information, form fields and attachments: {e}` | yes (:4605) | **added** | deny | "document information, form fields and attachments" |
-| 3916-3919 | `XMP metadata stream was {reason}` | yes (:4605) | yes | deny | "the XMP metadata" |
-| 3971-3974 | `XMP metadata stream could not be read as text` | yes (:4605) | yes | deny | "the XMP metadata" |
-| 4024-4027 | `attachment '{filename}' was {reason}` | yes (:4605) | yes | deny | "an attachment" |
+| 6694-6697 | `{n} page(s) are effectively image-only` | yes | yes | deny | "pages that are images only" |
+| 6702 | `text drawn as raster images (needs OCR)` | no | no | **benign** | "text drawn as images (not OCR'd)" |
+| detect.rs `LARGE_IMAGES_NOT_SCANNED`, directly after the row above (v0.2.6) | `large images were not checked (no OCR)`, exactly when `large_image_pages` is non-empty | no | no | **benign** (C6b caps the page) | "large images (not checked)" |
+| 6705-6708 | `CID/Identity-H text with a code not covered` | yes | yes | deny | "text in a font that could not be decoded" |
+| 6718-6721 | `text in font(s) ... not verified as drawn` | **no** | no | **deny** (owner Q4) | "text whose drawn characters could not be confirmed" |
+| 6737-6740 | `Type0/CID text using a named encoding` | yes | yes | deny | "text in a font that could not be decoded" |
+| 6743-6746 | `{n} embedded content stream(s) that failed` | yes | yes | deny | "content streams that could not be read" |
+| 6749-6752 | `{n} Form XObject(s) showing text in a font set by the page` | yes | yes | deny | "form text that may be misread" |
+| 6761 | `embedded-file attachment name tree` | yes | yes | deny | "attachments that could not be listed" |
+| 6764-6770 | `{n} page(s) could not be fully checked for text surviving` | yes | yes | deny | "pages where text under a mark could not be checked" |
+| 6778-6784 | `{n} prior (superseded) revision(s)` | yes | yes | deny | "earlier versions that could not be read" |
+| 6793-6800 | `the file's structure (...) did not read the same way twice` | yes | yes | deny | "parts of the file structure" |
+| 4312 | `AcroForm field tree deeper than 16 levels` | yes (:6631) | yes | deny | "form fields nested too deep" |
+| 4413-4415 | `document information, form fields and attachments: {e}` | yes (:6631) | **added** | deny | "document information, form fields and attachments" |
+| 4460-4463 | `XMP metadata stream was {reason}` | yes (:6631) | yes | deny | "the XMP metadata" |
+| 4515-4518 | `XMP metadata stream could not be read as text` | yes (:6631) | yes | deny | "the XMP metadata" |
+| 4604-4607 | `attachment '{filename}' was {reason}` | yes (:6631) | yes | deny | "an attachment" |
 | (unknown) | anything else | — | no | deny | "a part of the file this server cannot name" |
 
 The 4684 row and the unknown row sit beside `scan_complete: true` legitimately. They are not in
@@ -585,13 +613,16 @@ export interface Failure { readonly failure: string } // row 0: the caller retur
 
 export interface CheckLeg { verdict: "safe_to_send" | "needs_review" | "cannot_verify"; blocking: boolean; reasonCode: string | null; result: ResultLike | null } // after parseCheckVerdict; result.information RAW
 export interface ScanLeg { engine: "native" | "wasm"; total: number; survivors: number; topComplete: boolean | null; covComplete: boolean | null;
-  notScanned: readonly string[]; pagesFailed: number; listsNonEmpty: boolean; embeddedStreamsFailed: number; flagsSet: boolean } // after parseScanReply
+  notScanned: readonly string[]; pagesFailed: number; listsNonEmpty: boolean; embeddedStreamsFailed: number;
+  largeImagePages: readonly number[] | null; // v0.2.6: coverage.large_image_pages (0-based), null when a native engine lacked the key
+  unmeasuredPages: readonly number[];        // v0.2.6: raster_pages minus raster_only_pages when the key is absent, else []
+  flagsSet: boolean } // after parseScanReply
 export function passOutcome(i: { check: CheckLeg; scan: ScanLeg; snapshotSha256: string; caps?: readonly Cap[] }): Issued | Failure; // C2–C8, rows 0–4, then caps
 export function capped(base: Issued | null, caps: readonly Cap[]): Issued; // worst(base?.outcome ?? "incomplete", ...caps.map(c => c.at)); never upgrades
 export function sealCaps(res: NormalizedSealResult): Cap[];   // the §3.5 table S1–S8 (always includes W8)
 export function auditCaps(audit: ParsedAudit): Cap[];          // the §3.6 table A1–A5 plus W11
 export function sidecarCaps(v: ParsedVerify): Cap[];           // §3.4 (W9, W16, W10, W7)
-export const BENIGN_DISCLOSURES: readonly string[];            // ["text drawn as raster images (needs OCR)"]
+export const BENIGN_DISCLOSURES: readonly string[];            // ["text drawn as raster images (needs OCR)", "large images were not checked (no OCR)"]
 export const SEALED_REPORT_PREFIX = "This file carries an Omitly report (omitly-audit.json) sealed with key ";
 ```
 
@@ -636,6 +667,12 @@ It also sets `summary` to the fixed `SUMMARY[outcome]`:
 | W15 | `the file's own report records items to review` |
 | W16 | `{n} hidden-content check(s) failed` |
 | W17 | `the verifier raised a warning` |
+| W18 | `images on {pages} are large or could not be measured, so their content was not checked (this check does no OCR)` (v0.2.6; `{pages}` is an already formatted `pagesPhrase` over 1-based pages) |
+| W19 | `an image on {pages} could not be measured by this version of the Omitly app, so its content was not checked: update the app` (v0.2.6) |
+
+`passOutcome` adds W18 (`needs_review`) when `scan.largeImagePages` is non-empty and W19 (`needs_review`) when `scan.unmeasuredPages` is non-empty,
+after the W6 row and before W3. A cap never improves an outcome: survivors stay `not_a_pass`, and beside an incomplete scan W3 and W5 are
+listed too and the outcome is `needs_review`.
 
 ### 7.2 Parser and module boundary
 
@@ -710,6 +747,9 @@ asserts it is reached.
 | T15 | bundle parity table (`outcome.test.js`) plus T1/T11 over the bundle and the overlay | identical |
 | T16 (B1) | **print-only probe first:** real check, both engines, on the redact_entities output. Print whether `result.information` holds `SEALED_REPORT_PREFIX`. Then assert it, and assert `check_redaction` gives `needs_review` with W6 | as stated |
 | T17 (M7) | positive controls: `clean-text.pdf`, both engines | `check_redaction` and the re-scan: `safe_to_send`; card `safe`; text "✅ Safe to Send". (b) The redact_entities output gives `needs_review` (W6): the documented consequence. Also print whether `find` lists anything in its `omitly-audit.json` (the M7 hypothesis) |
+| T19 (v0.2.6) | `check_redaction` through the real wasm (`src/pass-contract-v026.test.ts`, `mcpb/server/pass-contract-v026.test.js`, bundle and overlay) on `tests/fixtures/large-image-2057` | E, F, J, M3, M30, X10, G2, G3, S1, S2: `needs_review`, W18 "page 1", `pagesWithLargeImages: 1` (S2 keeps its W4 line). G1, H, N, X13, Z: `safe_to_send`, 0. Known misses L, O, R: `safe_to_send`, asserted as misses. The image-only scan (au-corpus 05): `needs_review`, 0. The re-scan of E: `needs_review`, W18 |
+| T20 (v0.2.6) | stub replies | Native without the key and with `raster_pages [0]`: `needs_review`, W19, `null`. Native with the key `[]`: `safe_to_send`. With `[0]`: W18. Wasm without the key: row 0. Each of unsorted, duplicate, `≥ pages_total`, outside `raster_pages`, inside `raster_only_pages`, key without line, line without key: row 0. W18 beside findings: why W1, W18 (a Needs Review check: W1, W4, W18). Survivors: `not_a_pass`. `scan_complete: false`: `needs_review`, W3 listed |
+| T21 (v0.2.6) | `src/pass-contract-v026.test.ts` | Old-MCP facts: the new line is not v0.2.5's sole benign entry and matches no Set 1 pattern, so v0.2.5's C5 gives `incomplete`. The card: an envelope with `pagesWithLargeImages: 1` and `safe_to_send` is `error`; with `incomplete`, `error`; with `needs_review`, drawn |
 | T18 | single issuer | (a) The TS brand: `Issued` cannot be built outside outcome.ts (a `@ts-expect-error` file). (b) A source scan of `src/*.ts` other than outcome.ts, plus `mcpb/server/*.js` other than outcome.js, plus the overlay: no `outcome: "` or `outcome = "` literal, and every `structuredContent` `outcome` property is `<x>.outcome` |
 
 **Follow-up:**
@@ -745,6 +785,11 @@ pass-contract.test.ts.
 | mcpb/server/pass-contract.test.js:218, :224-244 (denying disclosures beside `true` give `isError`; benign line read) | unchanged for Set 1 lines; add the 3869 pattern; benign stays read |
 | mcpb/server/pass-contract.test.js:267 | the K1 survivor case on the re-scan: now `not_a_pass` |
 | mcpb/server/verdict.test.js | its `checkOutcome` cases move to `outcome.test.js` |
+| (v0.2.6) every stub scan reply that models the wasm | gains `large_image_pages: []` (the wasm always sends it): `mcpb/server/pass-contract.test.js` and `pass-contract-v021` to `v024.test.js`, `structured-check.test.js`, `verdict.test.js`, `replies.test.js` (C6b parity rows) |
+| (v0.2.6) `ScanLeg` literals | gain `largeImagePages: []`, `unmeasuredPages: []`: `src/outcome.test.ts`, `mcpb/server/outcome.test.js` (parity rows for W18, W19), `mcpb/server/pass-contract.test.js` |
+| (v0.2.6) structured `coverage` literals | gain `pagesWithLargeImages`: `src/schema-enforcement.test.ts`, `src/pass-contract.test.ts`, `src/visible-sensitive.test.ts`, `src/pass-contract-r6.test.ts`, `src/result-card-server.test.ts` (the recorded output schema), `mcpb/server/structured-check.test.js` (last key) |
+| (v0.2.6) `src/pass-contract-r5.test.ts` `LEGITIMATE_LIMITS` | gains the new line, read with the key `[0]` beside it |
+| (v0.2.6) `src/extension-structured-parity.test.ts`, `src/real-engine-goldens.test.ts`, `src/testing/capture-goldens.mjs` | E and G1 join the parity fixtures; E joins the goldens (`needs_review`); every other scan golden's `large_image_pages` is `[]` |
 
 ## 9. Decisions
 
@@ -753,7 +798,8 @@ pass-contract.test.ts.
 - **Q1 = A.** No seal tool ever gives `safe_to_send`, for v1 or v2 of any era (§3.5).
 - **Q2 = B.** `verify_document` runs the full check. Tonight it is capped instead (below).
 - **Q3 = yes.** Read-once and sha binding are conditions on every surface (C1, C3).
-- **Q4.** The suspect-font line denies a pass. Raster "needs OCR" stays benign (§4).
+- **Q4.** The suspect-font line denies a pass. The raster line remains a benign disclosure; C6b caps large images separately (owner,
+  2026-12-07, omitly#2057; superseded wording: v0.2.5).
 - **Q5 = A.** The redact tools run the full check. Tonight they are capped instead (below).
 - **Q6 = A.** `find_sensitive_regions` carries an `outcome`, never `safe_to_send`.
 - **Q7 = keep.** `clean` keeps its name and is documented as a scan fact (§6.1).
@@ -850,7 +896,7 @@ text of §3.4, §6.3, §6.4, §7.1, §8 and the W-table where they differ.
    `pagesTotal`, with no repeat; a page list on a result that has no `pagesTotal` cannot be bounded and
    is refused. Either failure is `result_invalid` (row 0).
 7. **Two vacuous tests made real (§8).** Every non-`safe_to_send` document-tool text starts with the issued lead
-   (`⚠️ NOT A PASS — ` + why strings joined by "; " + ".") and every why is one of W0–W17 and W5b (T11
+   (`⚠️ NOT A PASS — ` + why strings joined by "; " + ".") and every why is one of W0–W19 and W5b (T11
    `assertLead`); T7's "needs_review with findings" rows call the tool and assert the outcome.
 8. **W5b (§3.6 A4, W-table).** A v2 audit whose overall is `technical_fail` is capped `incomplete` with
    W5b, "the engine could not complete its checks", not W5 ("part of the file was not read"), in both
@@ -992,3 +1038,29 @@ exactly as it is. Tests: `src/pass-summary-1949.test.ts`, `mcpb/server/pass-summ
    the result. The lines the check lists under "Could not be checked" are still printed. `structuredContent` is unchanged (it keeps
    the engine's summary). Nothing else in §6.3 changes: the matcher, `PASS_PHRASES` and `ENGINE_COPY_NEGATIONS` are as they were,
    and a non-pass text still holds no pass wording.
+
+## Errata v0.2.6
+
+From omitly#2057 (design note `strategy/2026-12-07-omitly-2057-large-image-cap.md` v0.3; owner decisions of 7 and 8 Dec 2026: D1 15,000 pt²,
+D4 (a) every searchable scan caps, D5 a 12 pt join gap and a 30,000 pt² page total). A pasted 300 x 129 pt image beside a page of ordinary
+text (fixture E) was `safe_to_send` on 5.6.9: the benign raster line never capped, and only image-only pages were held. Tests:
+`src/pass-contract-v026.test.ts`, `mcpb/server/pass-contract-v026.test.js`.
+
+1. **C6b (§2.1) is the one normative statement of the rule.** A page that the engine lists in `coverage.large_image_pages` caps at
+   `needs_review` (W18); so does a page that paints an image when a native engine does not send the key (W19). Never `incomplete`.
+2. **Second benign line (§4).** `large images were not checked (no OCR)` joins `text drawn as raster images (needs OCR)` in
+   `BENIGN_DISCLOSURES`, benign for C5 only because C6b caps the page. Label: "large images (not checked)".
+3. **Line and key agree.** The parser refuses (row 0) a `large_image_pages` that is not sorted, distinct, inside the document, inside
+   `raster_pages` and outside `raster_only_pages`, and a reply whose line and key disagree in either direction. The wasm must send the key.
+4. **W18 and W19 (§7.1).** `ScanLeg` gains `largeImagePages` and `unmeasuredPages`; both why strings take an already formatted page phrase
+   (`pagesPhrase`, moved to `verdict-rule.ts` and ported to `mcpb/server/verdict.js`). W0–W19 now.
+5. **`coverage.pagesWithLargeImages` (§3.1, §6.1).** Normative, appended after `pagesFailedCount`; `null` under the native fallback. The output
+   schema's refinement, the bundle's `structuredViolation` and the card's envelope parser (§3.8) refuse a count above 0 beside `safe_to_send`
+   or `incomplete`.
+6. **Native fallback.** An npx server beside an older desktop engine caps every page that paints an image at `needs_review` with W19 asking
+   for an update. Expected noise.
+7. **Two verdicts until omitly#2088.** The desktop Check screen, the CLI `check` and the web checker still say Safe to Send on E.
+   `find_sensitive_regions` is unchanged (never a pass). `mcpb/server/index.js` and the mirror overlay are unchanged: the bundle's
+   `structuredCheck` reads the key from the reply it is already given.
+8. **Known misses, tested as misses.** L (one identifier in a 120 x 40 pt image), O (a whole scan drawn small: omitly#2089) and R (two strips
+   under the thresholds) stay `safe_to_send`.

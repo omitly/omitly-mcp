@@ -429,6 +429,15 @@ accident.
 [mcp/latest.json](https://releases.omitly.app/mcp/latest.json)). Drag the
 downloaded file into Claude Desktop, or use "Install Extension…".
 
+**Updates:** the installed extension does not update itself; to update, download
+the current `.mcpb` from the link above and install it the same way. Each bundle records the
+date it was built (`server/build-info.json`). Once that is 30 days or more ago,
+each result a tool returns ends with one extra text line: "This Omitly extension is version X,
+built D Mon YYYY. It does not update itself, and a newer version may be out:
+https://omitly.app/mcp/?via=mcp". The extension never checks online for a newer
+version; it only compares its build date with the computer's clock
+(`mcpb/server/age-notice.js`).
+
 To build the bundle yourself, see "Building from source".
 
 **Not signed** (`mcpb sign` needs a code-signing cert we don't have yet — same
@@ -503,11 +512,15 @@ or in Claude Desktop's `claude_desktop_config.json`:
 **The MCPB bundle:**
 
 ```bash
-npm run mcpb:pack   # copy wasm/ into mcpb/wasm + npm install + mcpb pack
+npm run mcpb:pack   # copy wasm/ into mcpb/wasm + stamp build date + npm install + mcpb pack
                      # → dist-mcpb/omitly-leak-check.mcpb
 ```
 
 `mcpb:pack` needs no Rust toolchain — it reuses the prebuilt `wasm/` in this repository
 (builds the shared wasm detector once, then copies it into `mcpb/` — see
-`mcpb/scripts/copy-wasm.mjs`). The packed `.mcpb` itself needs nothing but
-Node, already bundled inside Claude Desktop.
+`mcpb/scripts/copy-wasm.mjs`). It also stamps the build date into
+`mcpb/server/build-info.json` (`mcpb/scripts/stamp-build-info.mjs`): the date in
+`OMITLY_BUILD_DATE` if set (`YYYY-MM-DD`; the release job sets it to the release
+commit's date), otherwise the UTC date of the current git commit, never the
+clock, so the same commit always stamps the same date. The packed `.mcpb` itself
+needs nothing but Node, already bundled inside Claude Desktop.

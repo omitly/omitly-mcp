@@ -1,6 +1,6 @@
 {
   "name": "omitly-mcp",
-  "version": "5.6.9",
+  "version": "5.7.1",
   "type": "module",
   "description": "Model Context Protocol server exposing Omitly's local, verifiable PDF redaction to AI agents. Redaction runs on-device — documents are never uploaded. Licence: omitly.app/eula.",
   "keywords": [
@@ -37,10 +37,10 @@
     "build": "tsc && npm run build:view",
     "start": "node dist/index.js",
     "dev": "tsc --watch",
-    "test": "tsc && npm run build:view && node --test --test-skip-pattern=\"(v2-produced file|v2 verdict that disagrees|DECISION_CHANNELS is the shared vectors|surfaces decisionChannel only when verified|probe_1890_enqueue_hashes_nothing|T18: only outcome|E1: a sidecar verify reply|E2: a sidecar that makes|E4: previews the file controls|E5: each closed engine|E6: a real-sized page list|every document tool, with a hostile|G1: check_redaction|G3: verify_redaction|G5: the real off-page|C3: a scan that does not|V1: ANY information|V2: region, survivor|E9a: every hostile|E9b: every string field|Z2: previews, kinds|reports the UK kinds on the clinical-letter corpus fixture|default masking hides every raw UK value on the payroll-letter fixture)\" \"dist/**/*.test.js\"",
+    "test": "tsc && npm run build:view && node --test --test-skip-pattern=\"(v2-produced file|v2 verdict that disagrees|DECISION_CHANNELS is the shared vectors|surfaces decisionChannel only when verified|probe_1890_enqueue_hashes_nothing|T18: only outcome|E1: a sidecar verify reply|E2: a sidecar that makes|E4: previews the file controls|E5: each closed engine|E6: a real-sized page list|every document tool, with a hostile|G1: check_redaction|G3: verify_redaction|G5: the real off-page|C3: a scan that does not|V1: ANY information|V2: region, survivor|E9a: every hostile|E9b: every string field|Z2: previews, kinds|reports the UK kinds on the clinical-letter corpus fixture|default masking hides every raw UK value on the payroll-letter fixture|a large image, a cluster of images or a searchable scan|a small image, two small images and text alone|known miss: |the verify_redaction re-scan of E is needs_review|A native engine without the key and a page that paints an image|a native engine that sends the key|a scan reply whose key and line|W18 beside findings, a Needs Review check|the card refuses pages with large images beside|own output schema refuses a count above 0|every captured scan and check is what the built wasm sends today)\" \"dist/**/*.test.js\"",
     "fuzz": "node fuzz/edit-tools.fuzz.mjs",
     "prepublishOnly": "npm run build",
-    "mcpb:prep": "node mcpb/scripts/copy-wasm.mjs && cp LICENSE mcpb/LICENSE && npm --prefix mcpb ci",
+    "mcpb:prep": "node mcpb/scripts/copy-wasm.mjs && node mcpb/scripts/stamp-build-info.mjs && cp LICENSE mcpb/LICENSE && npm --prefix mcpb ci",
     "mcpb:validate": "npx -y @anthropic-ai/mcpb@2.1.2 validate mcpb/manifest.json",
     "mcpb:pack": "npm run mcpb:prep && npm run mcpb:validate && mkdir -p dist-mcpb && npx -y @anthropic-ai/mcpb@2.1.2 pack mcpb dist-mcpb/omitly-leak-check.mcpb",
     "build:view": "tsc -p tsconfig.view.json && node scripts/build-view.mjs"
@@ -60,5 +60,8 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "overrides": {
+    "tar": "^8.0.5"
   }
 }

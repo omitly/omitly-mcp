@@ -66,6 +66,9 @@ const FIXTURES: readonly [string, string][] = [
   ["tests/fixtures/au-corpus/05-scanned-raster.pdf", "needs_review"],
   ["tests/fixtures/au-corpus/07-incremental-update-prior-revision.pdf", "needs_review"],
   ["tests/fixtures/au-corpus/08-acroform-fields.pdf", "needs_review"],
+  // omitly#2057 (contract C6b): a large pasted image beside text is needs_review with a count of 1; a letterhead-logo-sized image passes with 0.
+  ["omitly-mcp/tests/fixtures/large-image-2057/E-pasted-300x129.pdf", "needs_review"],
+  ["omitly-mcp/tests/fixtures/large-image-2057/G1-logo-180x60.pdf", "safe_to_send"],
 ];
 
 /** An off-page source's category (contract §6.4, errata G5): the part before the first ":", from the closed set; anything else is `other`. */
@@ -272,9 +275,11 @@ test(
           "formXobjectsScanned",
           "annotationAppearancesScanned",
           "pagesFailedCount",
+          "pagesWithLargeImages",
         ] as const) {
           assert.deepEqual(e.coverage[key], p.coverage[key], `${rel}: coverage.${key} differs`);
         }
+        assert.equal(p.coverage.pagesWithLargeImages, rel.includes("E-pasted") ? 1 : 0, `${rel}: the number of pages with large images`);
         // And `coverage.notScanned` is the fixed label of each of this server's raw lines — the very list the extension's text prints.
         const raw: string[] = [...p.coverage.notScanned];
         const failedPages = `${p.coverage.pagesFailedCount} page(s) that could not be parsed`;

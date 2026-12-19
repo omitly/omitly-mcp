@@ -24,7 +24,7 @@ const KEYS = ["scanComplete", "clean", "totalFindings", "byKind", "regions", "su
 const REGION_KEYS = ["page", "x", "y", "width", "height", "kind", "preview"];
 const SECTIONS = ["checked", "notChecked", "problems", "review", "information", "decisions", "reasons"];
 const RESULT_KEYS = ["state", "blocking", "summary", "pagesTotal", "pagesRead", ...SECTIONS, "checkedAt", "omitlyVersion", "sha256", "sizeBytes", "decisionChannel"];
-const COVERAGE_KEYS = ["pagesScanned", "pagesTotal", "notScanned", "priorRevisionsScanned", "metadataScanned", "acroformScanned", "attachmentsScanned", "formXobjectsScanned", "annotationAppearancesScanned", "pagesFailedCount"];
+const COVERAGE_KEYS = ["pagesScanned", "pagesTotal", "notScanned", "priorRevisionsScanned", "metadataScanned", "acroformScanned", "attachmentsScanned", "formXobjectsScanned", "annotationAppearancesScanned", "pagesFailedCount", "pagesWithLargeImages"];
 const SNAP = "a".repeat(64);
 const UNAVAILABLE = { verdict: "cannot_verify", blocking: false, result: null, reason_code: "check_unavailable" };
 
@@ -48,7 +48,7 @@ function pipeline(scanReply, checkReply) {
 // The wasm's replies, in their own shape. Every coverage key the scan sends (contract C6), a one-page file read whole.
 const COV = {
   pages_total: 1, pages_scanned: 1, pages_failed: [], not_scanned: [], prior_revisions_scanned: false, metadata_scanned: false, acroform_scanned: false, attachments_scanned: false,
-  form_xobjects_scanned: 0, annotation_appearances_scanned: 0, raster_pages: [], raster_only_pages: [], survivor_pages_failed: [], prior_revisions_failed: [], embedded_streams_failed: 0,
+  form_xobjects_scanned: 0, annotation_appearances_scanned: 0, raster_pages: [], raster_only_pages: [], large_image_pages: [], survivor_pages_failed: [], prior_revisions_failed: [], embedded_streams_failed: 0,
   acroform_tree_incomplete: false, xmp_stream_unread: false, attachment_content_unread: false, attachment_tree_unread: false, scan_complete: true,
 };
 const scan = (over = {}) => ({ ok: true, scan_complete: true, count: 0, clean: true, total_findings: 0, regions: [], survivors: [], off_page: [], coverage: { ...COV }, ...over });
@@ -204,6 +204,7 @@ test("every scan x check: the structured result carries the pipeline's own outco
       formXobjectsScanned: cov.form_xobjects_scanned,
       annotationAppearancesScanned: cov.annotation_appearances_scanned,
       pagesFailedCount: cov.pages_failed.length,
+      pagesWithLargeImages: cov.large_image_pages.length,
     }, name);
     assert.equal(s.evaluation, true, `${name}: the free tier on every result`);
     // The verdict is the one the text prints, in the output form: its word, blocking and reason code as they stand.
@@ -340,6 +341,7 @@ test("every field by its own value: three of five pages read, a distinct line in
       formXobjectsScanned: 2,
       annotationAppearancesScanned: 3,
       pagesFailedCount: 1,
+      pagesWithLargeImages: 0,
     },
     verdict: {
       verdict: "needs_review",

@@ -9,7 +9,7 @@
  */
 import { engineIncompleteDisclosure } from "./coverage-rule.js";
 import { isProductNotice, LEGACY_CAUTION_PREFIX, type NormalizedSealResult } from "./seal.js";
-import { legsDisagree, notAPassLead, SEALED_REPORT_PREFIX, type ResultLike } from "./verdict-rule.js";
+import { legsDisagree, notAPassLead, pagesPhrase, SEALED_REPORT_PREFIX, type ResultLike } from "./verdict-rule.js";
 
 export const OUTCOMES = ["safe_to_send", "needs_review", "not_a_pass", "incomplete"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
@@ -68,11 +68,20 @@ export const WHY = {
   W15: "the file's own report records items to review",
   W16: (n: number) => `${n} hidden-content check(s) failed`,
   W17: "the verifier raised a warning",
+  /** omitly#2057 (contract C6b): `where` is an already formatted page phrase (`pagesPhrase` over 1-based pages). */
+  W18: (where: string) => `images on ${where} are large or could not be measured, so their content was not checked (this check does no OCR)`,
+  /** omitly#2057 (contract C6b (2)): the native engine did not say which pages hold large images. */
+  W19: (where: string) => `an image on ${where} could not be measured by this version of the Omitly app, so its content was not checked: update the app`,
 } as const;
 
-/** The one `not_scanned` line that is benign (detect.rs:4669): exact string equality; every other line, unknown ones
- *  included, fails C5. */
-export const BENIGN_DISCLOSURES: readonly string[] = ["text drawn as raster images (needs OCR)"];
+/** The engine's `not_scanned` line for `coverage.large_image_pages` (detect.rs `LARGE_IMAGES_NOT_SCANNED`): exact string. It appears exactly
+ *  when that key is non-empty (`coverageProblem`, replies.ts). */
+export const LARGE_IMAGES_LINE = "large images were not checked (no OCR)";
+/** The two `not_scanned` lines that are benign (detect.rs): exact string equality; every other line, unknown ones
+ *  included, fails C5. Both are benign for C5 ONLY because C6b decides whether the images cap the outcome: a page in
+ *  `large_image_pages` (W18), or an unmeasured one when a native engine lacks the key (W19), caps at `needs_review` in `passOutcome`
+ *  below (omitly#2057), so neither line can reach a pass by being benign. */
+export const BENIGN_DISCLOSURES: readonly string[] = ["text drawn as raster images (needs OCR)", LARGE_IMAGES_LINE];
 /** The check's information line showing it relied on the file's own bound report (check.rs:753, :1934-1970). */
 export { SEALED_REPORT_PREFIX } from "./verdict-rule.js";
 
@@ -95,6 +104,12 @@ export interface ScanLeg {
   /** `regions` / `leaks`, `survivors` or `off_page` is non-empty. */
   listsNonEmpty: boolean;
   embeddedStreamsFailed: number;
+  /** omitly#2057 (C6b): `coverage.large_image_pages` as the engine sent it (0-based, sorted, distinct), or `null` when the key is absent
+   *  (a native engine older than the field). */
+  largeImagePages: readonly number[] | null;
+  /** omitly#2057 (C6b (2)): when the key is absent, the pages that paint an image and are not image-only (`raster_pages` minus
+   *  `raster_only_pages`, 0-based): their images were not measured. Empty when the key is present. */
+  unmeasuredPages: readonly number[];
   /** Any typed coverage failure other than the two above: raster_only_pages, survivor_pages_failed,
    *  prior_revisions_failed non-empty, or any `*_unread` / `*_incomplete` flag set (C6). */
   flagsSet: boolean;
@@ -136,6 +151,9 @@ export function passOutcome(i: { check: CheckLeg; scan: ScanLeg; snapshotSha256:
   if (check.verdict === "safe_to_send" && (check.blocking || check.reasonCode !== null || check.result === null)) return { failure: "the check's verdict is not a consistent pass" };
   // C2b: the check relied on something the file says about itself.
   if (check.result && check.result.information.some((x) => typeof x.text === "string" && x.text.startsWith(SEALED_REPORT_PREFIX))) add("needs_review", WHY.W6);
+  // C6b (omitly#2057): a page with a large (or unmeasurable) image caps at needs_review, never incomplete: the page's text was read.
+  if (scan.largeImagePages?.length) add("needs_review", WHY.W18(pagesPhrase(scan.largeImagePages.map((p) => p + 1))));
+  if (scan.unmeasuredPages.length) add("needs_review", WHY.W19(pagesPhrase(scan.unmeasuredPages.map((p) => p + 1))));
   if (!complete) add("incomplete", WHY.W3);
   // C5 / C6
   const denied =

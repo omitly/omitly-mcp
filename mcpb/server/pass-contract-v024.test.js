@@ -24,7 +24,7 @@ const WASM_GOLD = JSON.parse(require("node:fs").readFileSync(path.join(__dirname
 
 const COV = {
   pages_total: 1, pages_scanned: 1, pages_failed: [], not_scanned: [], prior_revisions_scanned: false, metadata_scanned: false, acroform_scanned: false, attachments_scanned: false,
-  form_xobjects_scanned: 0, annotation_appearances_scanned: 0, raster_pages: [], raster_only_pages: [], survivor_pages_failed: [], prior_revisions_failed: [], embedded_streams_failed: 0,
+  form_xobjects_scanned: 0, annotation_appearances_scanned: 0, raster_pages: [], raster_only_pages: [], large_image_pages: [], survivor_pages_failed: [], prior_revisions_failed: [], embedded_streams_failed: 0,
   acroform_tree_incomplete: false, xmp_stream_unread: false, attachment_content_unread: false, attachment_tree_unread: false, scan_complete: true,
 };
 const leak = (over = {}) => ({ page: 0, kind: "email", preview: HOSTILE, x: 1, y: 2, width: 3, height: 4, ...over });

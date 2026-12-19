@@ -113,6 +113,18 @@ function extract_text(bytes, masked) {
 exports.extract_text = extract_text;
 
 /**
+ * True when this build carries the public development licence key. A release lane requires
+ * `false`: `verify_seal_provenance_trusted()` alone is also true on a debug build with the
+ * dev key (`cfg!(debug_assertions)`), so it cannot prove the production key is baked in.
+ * @returns {boolean}
+ */
+function licence_key_is_dev() {
+    const ret = wasm.licence_key_is_dev();
+    return ret !== 0;
+}
+exports.licence_key_is_dev = licence_key_is_dev;
+
+/**
  * Locate literal strings (names, addresses — whatever the caller's own entity
  * recognition turns up) and return their masked positions, the wasm twin of the
  * engine's `find_text`. Lets the standalone MCP offer `locate_text` without a
@@ -173,6 +185,43 @@ function scan(bytes) {
     }
 }
 exports.scan = scan;
+
+/**
+ * omitly#2076: the free `verify_seal` command in the browser/npm wasm. The SAME core as the
+ * native CLI (`omitly_seal::verify_seal_json`), so the JSON field names and values are the
+ * `verify_seal` contract's. Errors come back as `{"ok":false,"error":...}`, never a throw.
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+function verify_seal(bytes) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.verify_seal(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred2_0 = r0;
+        deferred2_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+    }
+}
+exports.verify_seal = verify_seal;
+
+/**
+ * Exposed so the parity test can compare it with the native release value.
+ * @returns {boolean}
+ */
+function verify_seal_provenance_trusted() {
+    const ret = wasm.verify_seal_provenance_trusted();
+    return ret !== 0;
+}
+exports.verify_seal_provenance_trusted = verify_seal_provenance_trusted;
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,

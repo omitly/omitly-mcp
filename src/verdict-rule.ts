@@ -280,6 +280,16 @@ export function legsDisagree(result: ResultLike | null, facts: ScanFacts): strin
   return lists ? "the scan and the check disagree: the check lists visible sensitive-looking text and the scan found none" : null;
 }
 
+/** "page 1", "pages 1 and 2", "pages 1, 2 and 5", "12 pages" (more than ten are counted). Takes 1-based page numbers.
+ *  Lives here (moved from result-card.ts, which re-exports it) so `passOutcome` (outcome.ts) and the card share one definition (omitly#2057). */
+export function pagesPhrase(pages: number[]): string {
+  const p = [...new Set(pages)].sort((a, b) => a - b);
+  if (p.length === 0) return "";
+  if (p.length === 1) return `page ${p[0]}`;
+  if (p.length > 10) return `${p.length} pages`;
+  return `pages ${p.slice(0, -1).join(", ")} and ${p[p.length - 1]}`;
+}
+
 /** The first line of a text that is not a pass: names why. `why` empty means a pass and no line. */
 export function notAPassLead(why: string[]): string {
   return why.length ? `⚠️ NOT A PASS — ${why.join("; ")}.\n\n` : "";

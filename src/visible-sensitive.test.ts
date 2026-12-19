@@ -244,7 +244,7 @@ test("every verdict x every finds combination: through the real functions, Safe 
         regions: f.regions,
         survivors: f.survivors,
         offPage: f.offPage,
-        coverage: { pagesScanned: 1, pagesTotal: 1, notScanned: [], priorRevisionsScanned: true, metadataScanned: true, acroformScanned: true, attachmentsScanned: true, formXobjectsScanned: 0, annotationAppearancesScanned: 0, pagesFailedCount: 0 },
+        coverage: { pagesScanned: 1, pagesTotal: 1, notScanned: [], priorRevisionsScanned: true, metadataScanned: true, acroformScanned: true, attachmentsScanned: true, formXobjectsScanned: 0, annotationAppearancesScanned: 0, pagesFailedCount: 0, pagesWithLargeImages: 0 },
         verdict: out,
         // The outcome this pair has (the issuer's rows 1-4, restated for a table that scripts verdicts directly).
         outcome: worst(
@@ -400,7 +400,7 @@ const sc = (verdict: any, scan: Record<string, unknown> = {}) => ({
   regions: [],
   survivors: [],
   offPage: [],
-  coverage: { pagesScanned: 1, pagesTotal: 1, notScanned: [], priorRevisionsScanned: true, metadataScanned: true, acroformScanned: true, attachmentsScanned: true, formXobjectsScanned: 0, annotationAppearancesScanned: 0, pagesFailedCount: 0 },
+  coverage: { pagesScanned: 1, pagesTotal: 1, notScanned: [], priorRevisionsScanned: true, metadataScanned: true, acroformScanned: true, attachmentsScanned: true, formXobjectsScanned: 0, annotationAppearancesScanned: 0, pagesFailedCount: 0, pagesWithLargeImages: 0 },
   verdict,
   // `outcome` is what the server issues (contract §3.8): the verdict's state, with a blocking one a failed redaction.
   outcome: verdict.verdict === "safe_to_send" ? "safe_to_send" : verdict.verdict === "cannot_verify" ? "incomplete" : verdict.blocking ? "not_a_pass" : "needs_review",

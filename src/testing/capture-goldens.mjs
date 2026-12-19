@@ -13,7 +13,7 @@
  * reply's `report` (the audit v2 report) is elided: the server never reads it.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -50,6 +50,8 @@ const SCAN_PDFS = [
   "tests/fixtures/au-corpus/07-incremental-update-prior-revision.pdf",
   "tests/fixtures/au-corpus/08-acroform-fields.pdf",
   "scripts/fixtures/leakcheck/form-xobject-under-box.pdf",
+  // omitly#2057: a large image beside real text (a 300 x 129 pt pasted image): the one scan golden with `large_image_pages: [0]`.
+  "omitly-mcp/tests/fixtures/large-image-2057/E-pasted-300x129.pdf",
 ];
 const SEAL_PDFS = [
   "docs/test-vectors/positive/clean-sealed.pdf",
@@ -138,6 +140,28 @@ w.locate.push({ pdf: "tests/fixtures/sample.pdf", needles: ["Statement"], reply:
 
 const dir = path.join(HERE, "goldens");
 mkdirSync(dir, { recursive: true });
+
+// omitly#2081: a re-capture must show only what the engines changed. Two fields differ on every run and mean nothing: the check's
+// `checkedAt` (the capture's clock), and, for the generated big file only, `inputSha256` (pdf-lib stamps its own dates into the bytes).
+// An entry whose reply is IDENTICAL to the committed one once those are set aside keeps the committed entry whole, so a run that
+// changed nothing for a file changes nothing in the diff, and an entry that did change keeps its fresh clock. The entries made from a
+// run's own output (the redaction, its sidecar `verify`, the output's legs) carry that run's key, hashes and times throughout and are
+// never pinned: they change together, with the committed `redact-entities-output.pdf`, only when this script is run on purpose.
+const MASK = (e) => JSON.stringify(e, (k, v) => (k === "checkedAt" || (e.pdf === BIG && k === "inputSha256") ? "<per run>" : v));
+const pin = (fresh, committedFile) => {
+  if (!existsSync(committedFile)) return;
+  const committed = JSON.parse(readFileSync(committedFile, "utf8"));
+  for (const section of Object.keys(fresh)) {
+    if (!Array.isArray(fresh[section]) || !Array.isArray(committed[section])) continue;
+    fresh[section] = fresh[section].map((e) => {
+      if (e.pdf === OUT_NAME || section === "redact" || section === "redact_entities") return e;
+      const same = committed[section].find((c) => c.pdf === e.pdf && JSON.stringify(c.regions) === JSON.stringify(e.regions) && JSON.stringify(c.texts) === JSON.stringify(e.texts) && JSON.stringify(c.needles) === JSON.stringify(e.needles));
+      return same && MASK(same) === MASK(e) ? same : e;
+    });
+  }
+};
+pin(native, path.join(dir, "native.json"));
+pin(w, path.join(dir, "wasm.json"));
 writeFileSync(path.join(dir, "native.json"), JSON.stringify(native, null, 1) + "\n");
 writeFileSync(path.join(dir, "wasm.json"), JSON.stringify(w, null, 1) + "\n");
 console.log(`wrote ${rel(path.join(dir, "native.json"))} and ${rel(path.join(dir, "wasm.json"))}`);

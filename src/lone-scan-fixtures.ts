@@ -47,7 +47,7 @@ export const LONE_SCAN_REDACT_AUDIT: unknown = {
         "text": "Single version: no earlier saves recoverable"
       },
       {
-        "text": "Page text readable on the only page (no scanned pages)"
+        "text": "Page text readable on the only page"
       },
       {
         "text": "No scripts, automatic actions or page thumbnails"
@@ -100,7 +100,7 @@ export const LONE_SCAN_REDACT_AUDIT: unknown = {
         "text": "Text Omitly removed: none in this file"
       },
       {
-        "text": "Searchable text on scanned pages: none in this file"
+        "text": "Searchable text from Omitly's OCR: none in this file"
       },
       {
         "text": "Text inside images is not read: this check does no OCR."
@@ -176,7 +176,7 @@ export const LONE_SCAN_VERIFY_SEAL: Record<string, unknown> = {
         "text": "Single version: no earlier saves recoverable"
       },
       {
-        "text": "Page text readable on the only page (no scanned pages)"
+        "text": "Page text readable on the only page"
       },
       {
         "text": "No scripts, automatic actions or page thumbnails"

@@ -147,7 +147,7 @@ test("Codex 2 (output schema): a Safe to Send result that is blocking or lists p
   const { checkRedactionOutputSchema } = await import("./index.js");
   const base = {
     scanComplete: true, clean: true, totalFindings: 0, byKind: {}, regions: [], survivors: [], offPage: [],
-    coverage: { pagesScanned: 1, pagesTotal: 1, notScanned: [], priorRevisionsScanned: false, metadataScanned: true, acroformScanned: false, attachmentsScanned: false, formXobjectsScanned: 0, annotationAppearancesScanned: 0, pagesFailedCount: 0 },
+    coverage: { pagesScanned: 1, pagesTotal: 1, notScanned: [], priorRevisionsScanned: false, metadataScanned: true, acroformScanned: false, attachmentsScanned: false, formXobjectsScanned: 0, annotationAppearancesScanned: 0, pagesFailedCount: 0, pagesWithLargeImages: 0 },
     outcome: "safe_to_send",
   };
   const out = (state: string, blocking: boolean, extra: Record<string, unknown> = {}) => ({ verdict: state, blocking, reason_code: null, result: outputResult(state, { blocking, ...extra }) });

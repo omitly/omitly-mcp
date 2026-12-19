@@ -19,6 +19,9 @@ const unusableReplyMessage = (what, reason) =>
 
 const isCountList = (v) => Array.isArray(v) && v.every(isCount);
 
+/** The engine's `not_scanned` line for `coverage.large_image_pages` (`LARGE_IMAGES_LINE` in ../../src/outcome.ts, detect.rs). Exact string. */
+const LARGE_IMAGES_LINE = "large images were not checked (no OCR)";
+
 // The not_scanned lines the engine sends only beside scan_complete:false (ENGINE_INCOMPLETE_DISCLOSURES in ../../src/coverage-rule.ts, from detect.rs).
 const ENGINE_INCOMPLETE_DISCLOSURES = [
   /^\d+ page\(s\) are effectively image-only/,
@@ -47,6 +50,8 @@ function engineIncompleteDisclosure(lines) {
 const DISCLOSURE_LABELS = [
   [/^\d+ page\(s\) are effectively image-only/, "pages that are images only"],
   [/^text drawn as raster images \(needs OCR\)$/, "text drawn as images (not OCR'd)"],
+  // omitly#2057: the engine's `coverage.large_image_pages` line; C6b caps the outcome, this is only its label.
+  [/^large images were not checked \(no OCR\)$/, "large images (not checked)"],
   [/^CID\/Identity-H text with a code not covered by the ToUnicode map/, "text in a font that could not be decoded"],
   [/^text in font\(s\) /, "text whose drawn characters could not be confirmed"],
   [/^Type0\/CID text using a named encoding whose codespace ranges could not be verified/, "text in a font that could not be decoded"],
@@ -78,6 +83,22 @@ function coverageProblem(cov) {
   if (cov.pages_scanned + cov.pages_failed.length !== cov.pages_total) return "coverage.pages_scanned and pages_failed do not add up to pages_total";
   for (const k of ["raster_pages", "raster_only_pages", "survivor_pages_failed", "prior_revisions_failed"]) {
     if (cov[k] !== undefined && !isCountList(cov[k])) return `coverage.${k} is not a list of page numbers`;
+  }
+  // omitly#2057 (contract C6b; see src/replies.ts `coverageProblem`): a present `large_image_pages` is sorted (so distinct), inside the document,
+  // inside `raster_pages` and outside `raster_only_pages`; the engine's line appears exactly once when it is non-empty and not at all otherwise.
+  const lip = cov.large_image_pages;
+  if (lip !== undefined) {
+    if (!isCountList(lip)) return "coverage.large_image_pages is not a list of page numbers";
+    if (lip.some((p) => p >= cov.pages_total)) return "coverage.large_image_pages lists a page that is not in the document";
+    if (lip.some((p, i) => i > 0 && p <= lip[i - 1])) return "coverage.large_image_pages is not sorted, or lists a page twice";
+    const raster = isCountList(cov.raster_pages) ? cov.raster_pages : [];
+    const imageOnly = isCountList(cov.raster_only_pages) ? cov.raster_only_pages : [];
+    if (lip.some((p) => !raster.includes(p))) return "coverage.large_image_pages lists a page that is not in raster_pages";
+    if (lip.some((p) => imageOnly.includes(p))) return "coverage.large_image_pages lists an image-only page";
+  }
+  const largeLines = cov.not_scanned.filter((n) => n === LARGE_IMAGES_LINE).length;
+  if (largeLines !== (lip !== undefined && lip.length > 0 ? 1 : 0)) {
+    return "coverage.not_scanned and coverage.large_image_pages disagree about large images";
   }
   for (const k of ["metadata_scanned", "acroform_scanned", "attachments_scanned", "prior_revisions_scanned", "acroform_tree_incomplete", "xmp_stream_unread", "attachment_content_unread", "attachment_tree_unread"]) {
     if (cov[k] !== undefined && typeof cov[k] !== "boolean") return `coverage.${k} is not a flag`;
@@ -120,7 +141,7 @@ const NATIVE_COVERAGE_KEYS = [
 ];
 const WASM_COVERAGE_KEYS = [
   ...NATIVE_COVERAGE_KEYS, "survivor_pages_failed", "prior_revisions_failed", "embedded_streams_failed", "acroform_tree_incomplete",
-  "xmp_stream_unread", "attachment_content_unread", "attachment_tree_unread",
+  "xmp_stream_unread", "attachment_content_unread", "attachment_tree_unread", "large_image_pages", // omitly#2057: the wasm always sends it
 ];
 
 function parseScanReply(res, opts = {}) {
@@ -228,6 +249,10 @@ function parseCheckVerdict(v) {
 function scanLegOf(v, engine) {
   const cov = v.coverage;
   const n = (k) => (Array.isArray(cov[k]) ? cov[k].length : 0);
+  // omitly#2057 (C6b): the key as the engine sent it, `null` when absent; absent, every raster page that is not image-only is unmeasured (W19).
+  const largeImagePages = Array.isArray(cov.large_image_pages) ? [...cov.large_image_pages] : null;
+  const imageOnly = Array.isArray(cov.raster_only_pages) ? cov.raster_only_pages : [];
+  const unmeasuredPages = largeImagePages === null && Array.isArray(cov.raster_pages) ? cov.raster_pages.filter((p) => !imageOnly.includes(p)) : [];
   return {
     engine,
     total: v.total,
@@ -238,6 +263,8 @@ function scanLegOf(v, engine) {
     pagesFailed: n("pages_failed"),
     listsNonEmpty: v.regions.length + v.survivors.length + v.offPage.length > 0,
     embeddedStreamsFailed: typeof cov.embedded_streams_failed === "number" ? cov.embedded_streams_failed : 0,
+    largeImagePages,
+    unmeasuredPages,
     flagsSet:
       n("raster_only_pages") > 0 || n("survivor_pages_failed") > 0 || n("prior_revisions_failed") > 0 ||
       ["acroform_tree_incomplete", "xmp_stream_unread", "attachment_content_unread", "attachment_tree_unread"].some((k) => cov[k] === true),
@@ -260,6 +287,7 @@ function incompleteLine(scanComplete) {
 
 module.exports = {
   ENGINE_INCOMPLETE_DISCLOSURES,
+  LARGE_IMAGES_LINE,
   NATIVE_COVERAGE_KEYS,
   WASM_COVERAGE_KEYS,
   engineIncompleteDisclosure,

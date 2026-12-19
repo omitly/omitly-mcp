@@ -35,8 +35,14 @@ const { createHash } = require("node:crypto");
 const { applyScanToVerdict, reconcileVerdict, safeText, textRegions, textOffPage, engineLine, passSummary, sourceCategory, structuredCheck, structuredVerify, structuredViolation, CONTRADICTORY_RESULT } = require("./verdict.js");
 const { parseScanReply, parseLocateReply, parseCheckVerdict, scanLegOf, checkLegOf, disclosureLabel, unusableReplyMessage, incompleteLine } = require("./replies.js");
 const { passOutcome, capped, isFailure, WHY, BENIGN_DISCLOSURES } = require("./outcome.js");
+const { ageNotice, readBuildInfo } = require("./age-notice.js");
 
 const VERSION = JSON.parse(readFileSync(path.join(__dirname, "..", "manifest.json"), "utf8")).version;
+// omitly#2083: the pack stamps the build date beside this file (server/build-info.json,
+// written by ../scripts/stamp-build-info.mjs) so this never-updating, no-network bundle
+// can tell the person how old it is. Absent in the source tree and in old installs ->
+// null -> no notice; readBuildInfo never throws.
+const BUILT_AT = readBuildInfo(__dirname);
 
 let wasmEngine;
 try {
@@ -223,12 +229,29 @@ function renderCheck(p, pdfPath) {
   );
 }
 
+/** omitly#2083: the bundle never updates itself and makes no network calls, so it cannot check for a newer version —
+ *  instead, once the build is AGE_NOTICE_DAYS old, every result a tool handler returns, success or error alike,
+ *  carries one extra line saying how old it is. Results the MCP SDK builds before a handler runs — input or output
+ *  validation errors — do not pass through this wrapper, so they carry no notice. Computed per call; appended as a
+ *  new LAST content item, leaving structuredContent, isError and every existing content item untouched. null (no
+ *  stamp, a corrupt stamp, a build younger than 30 days) returns the result exactly as it is. */
+function withAgeNotice(result) {
+  const notice = ageNotice(VERSION, BUILT_AT, Date.now());
+  if (notice === null) return result;
+  return { ...result, content: [...(result.content ?? []), { type: "text", text: notice }] };
+}
+
 /** One server per connection: `serveStdio` calls this once for the connection it serves (and once for a discarded
  *  `server/discover` probe), so the four tools are registered on each instance it builds. */
 function buildServer() {
   const server = new McpServer({ name: "omitly-leak-check", version: VERSION });
 
-  server.registerTool(
+  // omitly#2083: register a tool whose every result comes back through withAgeNotice. One wrapper at the
+  // registration site, so none of the four handlers' return statements change.
+  const register = (name, config, handler) =>
+    server.registerTool(name, config, async (...args) => withAgeNotice(await handler(...args)));
+
+  register(
     "find_sensitive_regions",
     {
       description:
@@ -284,7 +307,7 @@ function buildServer() {
     },
   );
 
-  server.registerTool(
+  register(
     "locate_text",
     {
       description:
@@ -320,7 +343,7 @@ function buildServer() {
     },
   );
 
-  server.registerTool(
+  register(
     "verify_redaction",
     {
       description:
@@ -358,7 +381,7 @@ function buildServer() {
     },
   );
 
-  server.registerTool(
+  register(
     "check_redaction",
     {
       description:

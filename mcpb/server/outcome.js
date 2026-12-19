@@ -6,8 +6,8 @@
  */
 "use strict";
 
-const { engineIncompleteDisclosure } = require("./replies.js");
-const { legsDisagree, notAPassLead } = require("./verdict.js");
+const { engineIncompleteDisclosure, LARGE_IMAGES_LINE } = require("./replies.js");
+const { legsDisagree, notAPassLead, pagesPhrase } = require("./verdict.js");
 
 const RANK = { safe_to_send: 0, incomplete: 1, needs_review: 2, not_a_pass: 3 };
 /** The worst of the outcomes: not_a_pass > needs_review > incomplete > safe_to_send. */
@@ -33,8 +33,12 @@ const WHY = {
   W5b: "the engine could not complete its checks",
   W6: "the file carries its own sealed report, which this check relied on: confirm the key is the sender's",
   W12: "a pattern scan is not a check of the document: run check_redaction",
+  // omitly#2057 (contract C6b): `where` is an already formatted page phrase (`pagesPhrase` over 1-based pages).
+  W18: (where) => `images on ${where} are large or could not be measured, so their content was not checked (this check does no OCR)`,
+  W19: (where) => `an image on ${where} could not be measured by this version of the Omitly app, so its content was not checked: update the app`,
 };
-const BENIGN_DISCLOSURES = ["text drawn as raster images (needs OCR)"];
+// Both are benign for C5 ONLY because C6b decides whether the images cap the outcome (W18, W19 in `passOutcome`; omitly#2057).
+const BENIGN_DISCLOSURES = ["text drawn as raster images (needs OCR)", LARGE_IMAGES_LINE];
 const SEALED_REPORT_PREFIX = "This file carries an Omitly report (omitly-audit.json) sealed with key ";
 
 const CHECK_LABEL = (c) => (c.verdict === "needs_review" ? (c.blocking ? "Needs Review — problems found" : "Needs Review") : "Cannot Verify");
@@ -65,6 +69,9 @@ function passOutcome(i) {
   if (check.verdict === "cannot_verify") add("incomplete", WHY.W4(CHECK_LABEL(check)));
   if (check.verdict === "safe_to_send" && (check.blocking || check.reasonCode !== null || check.result === null)) return { failure: "the check's verdict is not a consistent pass" };
   if (check.result && (check.result.information || []).some((x) => x && typeof x.text === "string" && x.text.startsWith(SEALED_REPORT_PREFIX))) add("needs_review", WHY.W6);
+  // C6b (omitly#2057): a page with a large (or unmeasurable) image caps at needs_review, never incomplete: the page's text was read.
+  if (scan.largeImagePages && scan.largeImagePages.length) add("needs_review", WHY.W18(pagesPhrase(scan.largeImagePages.map((p) => p + 1))));
+  if (scan.unmeasuredPages.length) add("needs_review", WHY.W19(pagesPhrase(scan.unmeasuredPages.map((p) => p + 1))));
   if (!complete) add("incomplete", WHY.W3);
   const denied = scan.notScanned.some((l) => !BENIGN_DISCLOSURES.includes(l)) || scan.pagesFailed > 0 || scan.embeddedStreamsFailed > 0 || scan.flagsSet;
   if (denied) add("incomplete", WHY.W5);

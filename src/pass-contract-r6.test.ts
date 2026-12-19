@@ -153,7 +153,7 @@ const cleanEnvelope = (notScanned: string[]) => {
   covered.result.information = [];
   return {
     scanComplete: true, clean: true, totalFindings: 0, byKind: {}, regions: [], survivors: [], offPage: [],
-    coverage: { pagesScanned: 1, pagesTotal: 1, notScanned, priorRevisionsScanned: false, metadataScanned: true, acroformScanned: false, attachmentsScanned: false, formXobjectsScanned: 0, annotationAppearancesScanned: 0, pagesFailedCount: 0 },
+    coverage: { pagesScanned: 1, pagesTotal: 1, notScanned, priorRevisionsScanned: false, metadataScanned: true, acroformScanned: false, attachmentsScanned: false, formXobjectsScanned: 0, annotationAppearancesScanned: 0, pagesFailedCount: 0, pagesWithLargeImages: 0 },
     verdict: { verdict: "safe_to_send", blocking: false, reason_code: null, result: (({ canWrite: _w, producer: _p, ...x }) => ({ ...x, decisionChannel: "none" }))(covered.result) },
     outcome: "safe_to_send",
   };

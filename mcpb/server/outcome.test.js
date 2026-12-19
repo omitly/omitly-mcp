@@ -42,10 +42,17 @@ const CHECKS = [
   ["visible-text line beside a scan that found none", { verdict: "safe_to_send", blocking: false, reasonCode: null, result: result(SNAP, [VISIBLE]) }, "failure"],
 ];
 
-const scan = (over = {}) => ({ engine: "wasm", total: 0, survivors: 0, topComplete: true, covComplete: true, notScanned: [], pagesFailed: 0, listsNonEmpty: false, embeddedStreamsFailed: 0, flagsSet: false, ...over });
+const scan = (over = {}) => ({ engine: "wasm", total: 0, survivors: 0, topComplete: true, covComplete: true, notScanned: [], pagesFailed: 0, listsNonEmpty: false, embeddedStreamsFailed: 0, largeImagePages: [], unmeasuredPages: [], flagsSet: false, ...over });
 const SCANS = [
   ["clean, complete", scan(), null],
   ["benign raster line (C5)", scan({ notScanned: ["text drawn as raster images (needs OCR)"] }), null],
+  // omitly#2057 (C6b): the second benign line is benign for C5 only because the page it names caps the outcome (W18); beside an empty key it passes.
+  ["large-images line beside an empty key (C5 only)", scan({ notScanned: ["large images were not checked (no OCR)"] }), null],
+  ["large images on page 1 (C6b, W18)", scan({ notScanned: ["large images were not checked (no OCR)"], largeImagePages: [0] }), "needs_review"],
+  ["large images on pages 1, 3 (C6b, W18)", scan({ notScanned: ["large images were not checked (no OCR)"], largeImagePages: [0, 2] }), "needs_review"],
+  ["large images beside an incomplete scan (needs_review, W3 too)", scan({ topComplete: false, covComplete: false, notScanned: ["large images were not checked (no OCR)"], largeImagePages: [0] }), "needs_review"],
+  ["native engine without the key, raster page 2 (C6b (2), W19)", scan({ engine: "native", largeImagePages: null, unmeasuredPages: [1] }), "needs_review"],
+  ["native engine without the key, no raster page", scan({ engine: "native", largeImagePages: null, unmeasuredPages: [] }), null],
   ["unknown line beside true (C5)", scan({ notScanned: ["zzz unknown"] }), "failure_or_incomplete"],
   ["suspect-font line (C5)", scan({ notScanned: ["text in font(s) \"F1\" that may be drawn as different characters than the text read: not verified as drawn"] }), "incomplete"],
   ["Set 1 line beside true", scan({ notScanned: ["XMP metadata stream was truncated"] }), "failure"],
@@ -133,11 +140,17 @@ test("T15: capped and worst: the same answers; a cap never upgrades; capped(null
 test("T15: the why strings, the benign list and the sealed-report prefix are the TypeScript ones", async () => {
   const t = await loadTs();
   assert.deepEqual([...js.BENIGN_DISCLOSURES], [...t.BENIGN_DISCLOSURES]);
+  assert.deepEqual([...js.BENIGN_DISCLOSURES], ["text drawn as raster images (needs OCR)", "large images were not checked (no OCR)"], "exactly two lines, both benign for C5 only because C6b caps");
   assert.equal(js.SEALED_REPORT_PREFIX, t.SEALED_REPORT_PREFIX);
   for (const k of ["W0", "W3", "W5", "W6", "W12"]) assert.equal(js.WHY[k], t.WHY[k], k);
   assert.equal(js.WHY.W1(3), t.WHY.W1(3));
   assert.equal(js.WHY.W2(2), t.WHY.W2(2));
   assert.equal(js.WHY.W4("Cannot Verify"), t.WHY.W4("Cannot Verify"));
+  for (const where of ["page 1", "pages 1 and 3", "12 pages"]) {
+    assert.equal(js.WHY.W18(where), t.WHY.W18(where));
+    assert.equal(js.WHY.W19(where), t.WHY.W19(where));
+  }
+  assert.equal(js.WHY.W18("page 1"), "images on page 1 are large or could not be measured, so their content was not checked (this check does no OCR)");
 });
 
 test("an Issued value is frozen, and its lead is notAPassLead(why)", () => {

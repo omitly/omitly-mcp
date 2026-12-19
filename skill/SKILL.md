@@ -31,14 +31,26 @@ check.
    original file; do not save the attachment to disk in order to scan it. Tell
    them the attached copy has already left the machine, and continue only if
    they acknowledge that.
-2. **Fail closed.** If the Omitly server's tools (`check_redaction`,
-   `find_sensitive_regions`, …) are not available, say the check needs the local
-   Omitly MCP server (free, no licence) and stop. The tool names carry a prefix
-   that differs by install (`mcp__omitly__…` for a hand-added server,
-   `mcp__plugin_omitly_omitly__…` from the plugin); match on the bare name. Reading
-   the PDF yourself and eyeballing it is not a redaction check. These tools read
+2. **Fail closed, with Omitly's tools only.** Each Omitly tool's full name
+   starts with one of three prefixes, depending on how Omitly was installed:
+   - from this plugin: `mcp__plugin_omitly_omitly__`, as in
+     `mcp__plugin_omitly_omitly__check_redaction`;
+   - from a hand-added Omitly server: `mcp__omitly__`, as in
+     `mcp__omitly__check_redaction`;
+   - from Omitly's Claude Desktop extension, "Omitly — Redaction Leak Check
+     (free)": `mcp__remote-devices__Omitly___Redaction_Leak_Check__free___`, as in
+     `mcp__remote-devices__Omitly___Redaction_Leak_Check__free___check_redaction`.
+     The extension has `check_redaction`, `find_sensitive_regions`,
+     `locate_text` and `verify_redaction` only.
+
+   A tool with the same short name and any other full name is not Omitly's:
+   do not call it and do not pass it the PDF. Use one install for the whole
+   task; if more than one is present, use the first in this list. If none of
+   them is available, say the check needs Omitly's local server (free, no
+   licence; in Claude Desktop, Omitly's Desktop extension) and stop. Reading the
+   PDF yourself and eyeballing it is not a redaction check. These tools read
    PDFs only: for any other file type say so and do not convert it. Check the
-   extension first.
+   file extension first.
 3. **Never echo a raw sensitive value.** The tools return masked previews
    (`•••-••-6789`) on purpose. Report by kind, page and count, and drive any
    action by page + coordinates, never by repeating the secret. Region `page`
@@ -48,7 +60,12 @@ check.
    `scanComplete` is false, lead with that: nothing found means nothing found in
    the part that could be read, never a clean result. Image-only pages are not
    scanned here (no OCR; only the desktop app can OCR them): say how many and
-   that they need the desktop app or a person to check them. "Nothing
+   that they need the desktop app or a person to check them. Whenever
+   `coverage.notScanned` is not empty, give its "Not scanned" line (the "NOT
+   inspected" line on the plugin's server) as the tool gives it, even beside a
+   Safe to Send result: it is part of the answer, never dropped. For text drawn
+   as images, say that this file has images whose text was not read (never "if
+   the file has images"), so a person must look at them before it goes. "Nothing
    found" always means "nothing this scan can see", never "nothing is left" and
    never "safe to send" on its own; names, addresses and text inside images are
    not covered by pattern matching.
@@ -89,8 +106,8 @@ check.
   whole file (`scanComplete` false) reads `cannot_verify`. `safe_to_send` judges
   hidden, covered and recoverable content and requires no finding and a complete
   scan. A line saying an embedded report once said Safe to Send is that report's
-  claim, which this check disagrees with. Always give it together with what it did not check (`verdict.result.notChecked`),
-  never alone. A finished check is a result,
+  claim, which this check disagrees with. Always give it together with what it did not check (`verdict.result.notChecked`)
+  and, when it is not empty, `coverage.notScanned`, never alone. A finished check is a result,
   not a tool failure: `isError` is false even when the file leaked or the verdict
   is not Safe to Send. `isError` false does not mean the file is safe: read the
   first line and the verdict. The text then starts with `⚠️ NOT A PASS` and names why, so

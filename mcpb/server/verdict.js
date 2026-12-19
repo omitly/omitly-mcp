@@ -167,6 +167,15 @@ function legsDisagree(result, facts) {
   return lists ? "the scan and the check disagree: the check lists visible sensitive-looking text and the scan found none" : null;
 }
 
+/** "page 1", "pages 1 and 2", "pages 1, 2 and 5", "12 pages" (more than ten are counted). 1-based page numbers (`pagesPhrase` in ../../src/verdict-rule.ts, omitly#2057). */
+function pagesPhrase(pages) {
+  const p = [...new Set(pages)].sort((a, b) => a - b);
+  if (p.length === 0) return "";
+  if (p.length === 1) return `page ${p[0]}`;
+  if (p.length > 10) return `${p.length} pages`;
+  return `pages ${p.slice(0, -1).join(", ")} and ${p[p.length - 1]}`;
+}
+
 /** The first line of a text that is not a pass (`notAPassLead` in ../../src/verdict-rule.ts). */
 const notAPassLead = (why) => (why.length ? `⚠️ NOT A PASS — ${why.join("; ")}.\n\n` : "");
 
@@ -320,6 +329,9 @@ function structuredCheck(p) {
       formXobjectsScanned: cov.form_xobjects_scanned ?? 0,
       annotationAppearancesScanned: cov.annotation_appearances_scanned ?? 0,
       pagesFailedCount: pagesFailed.length,
+      // omitly#2057 (contract C6b, §6.1): the number of pages whose images were not checked. The wasm always sends the key and the parser
+      // (replies.js `parseScanReply`, engine "wasm") has already required and validated it, so `null` here is only a reply that never parsed.
+      pagesWithLargeImages: Array.isArray(cov.large_image_pages) ? cov.large_image_pages.length : null,
     },
     verdict: outputVerdict(verdict),
     outcome: issued.outcome,
@@ -382,6 +394,11 @@ function structuredViolation(s) {
   }
   if ((s.outcome === "safe_to_send") !== saysPass) return "outcome and verdict.verdict disagree about a pass";
   if (survivors.length > 0 && s.outcome !== "not_a_pass") return "text confirmed under a redaction mark is not a pass";
+  // omitly#2057 (contract C6b, §6.1): pages with large images are never a pass or an incomplete (the plugin's `superRefine` says the same).
+  const large = s.coverage && s.coverage.pagesWithLargeImages;
+  if (typeof large === "number" && large > 0 && (s.outcome === "safe_to_send" || s.outcome === "incomplete")) {
+    return "pages with large images are never a pass or an incomplete";
+  }
   return null;
 }
 
@@ -410,6 +427,7 @@ module.exports = {
   passSummary,
   PASS_SUMMARY_LEAD,
   notAPassLead,
+  pagesPhrase,
   scanFactsOfReply,
   UNDER_MARK_SUMMARY,
   underMarkLine,

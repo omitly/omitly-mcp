@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import * as path from "node:path";
 import { recordAnalysis, sha256OfFile } from "./desktop.js";
 import { reservedProvenance, reservedReasonRefusal } from "./index.js";
+import { modelReasonRefusal } from "./reasonToken.js";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 const ENV_KEYS = ["OMITLY_ALLOWED_DIR", "OMITLY_REDACT_BIN", "OMITLY_PDF_BIN", "OMITLY_ENGINE_DIR", "OMITLY_STATE_DIR"] as const;
@@ -257,4 +258,84 @@ test("the refusal text is the engine contract's, word for word", () => {
   if (!existsSync(file)) return;
   const golden = JSON.parse(readFileSync(file, "utf8"));
   assert.equal(golden.response.error, reservedReasonRefusal(1));
+});
+
+/** omitly#2041 step 13 (T-P2, MCP side): a region `reason` whose provenance token claims a model's
+ *  provenance is refused by both region tools, with and without the desktop, before anything is
+ *  queued or the engine is run; reasons that do not claim one are not. */
+test("mcp_refuses_model_provenance_reasons_with_and_without_a_desktop", async () => {
+  const claims = [
+    "MODEL_LOCAL",
+    "TEXT_MATCH|X",
+    "PRIVATE_PERSON",
+    "MODEL_LOCAL|CODE=>x",
+    "model_local",
+    " Text_Match ",
+    "\u00a0MODEL_HOSTED\u3000|CODE",
+    "private_email",
+    "SECRET=>Person A",
+    "ACCOUNT_NUMBER",
+  ];
+  for (const sc of SCENARIOS) {
+    await run(sc, async (client, { pdf, root, engineCalls, proposals }) => {
+      const analysisId = recordAnalysis(pdf, sha256OfFile(pdf));
+      for (const name of ["redact_pdf", "propose_redactions"]) {
+        for (const reason of claims) {
+          const res: any = await client
+            .callTool({
+              name,
+              arguments: {
+                pdfPath: pdf,
+                outputPath: path.join(root, "o.pdf"),
+                regions: [{ ...region, reason: "PII.SSN" }, { ...region, reason }, region],
+                analysisId,
+              },
+            })
+            .catch((e: Error) => ({ isError: true, content: [{ type: "text", text: e.message }] }));
+          const where = `${JSON.stringify(sc)} ${name} ${JSON.stringify(reason)}`;
+          assert.equal(res.isError, true, `${where}: refused`);
+          assert.ok(textOf(res).includes(modelReasonRefusal(1)), `${where}: names region 1 in the refusal text: ${textOf(res)}`);
+        }
+      }
+      assert.deepEqual(proposals(), [], `${JSON.stringify(sc)}: nothing was queued`);
+      assert.deepEqual(engineCalls(), [], `${JSON.stringify(sc)}: the engine was never invoked`);
+    });
+  }
+
+  // Positive control, direct path: reasons that do not claim a model reach the engine.
+  const ordinary = ["PII.EMAIL", "EMAIL|FOI_S47F", "NAME_LIST=>Person A", "PII|MODEL_LOCAL", "PII=>TEXT_MATCH", "MODEL", "PRIVATE"];
+  await run({ presence: "none", engine: true }, async (client, { pdf, root, engineCalls }) => {
+    for (const reason of ordinary) {
+      const res: any = await client.callTool({
+        name: "redact_pdf",
+        arguments: { pdfPath: pdf, outputPath: path.join(root, "o.pdf"), regions: [{ ...region, reason }] },
+      });
+      assert.doesNotMatch(textOf(res), /claims a model's provenance/, JSON.stringify(reason));
+    }
+    assert.equal(engineCalls().length, ordinary.length, "every ordinary reason reached the engine");
+  });
+  // Desktop on: both tools queue an ordinary reason.
+  await run({ presence: "accept-on", engine: true }, async (client, { pdf, root, proposals }) => {
+    const analysisId = recordAnalysis(pdf, sha256OfFile(pdf));
+    for (const name of ["redact_pdf", "propose_redactions"]) {
+      const res: any = await client.callTool({
+        name,
+        arguments: { pdfPath: pdf, outputPath: path.join(root, "o.pdf"), regions: [{ ...region, reason: "EMAIL|FOI_S47F" }, region], analysisId },
+      });
+      assert.ok(!res.isError, `${name}: ${textOf(res)}`);
+      assert.equal(res.structuredContent.status, "queued", name);
+    }
+    assert.equal(proposals().length, 2);
+  });
+  // The person-decided words stay refused by their own rule and text, not by this one.
+  await run({ presence: "none", engine: true }, async (client, { pdf, root, engineCalls }) => {
+    for (const reason of ["MANUAL", "AI_PROPOSAL"]) {
+      const res: any = await client
+        .callTool({ name: "redact_pdf", arguments: { pdfPath: pdf, outputPath: path.join(root, "o.pdf"), regions: [{ ...region, reason }] } })
+        .catch((e: Error) => ({ isError: true, content: [{ type: "text", text: e.message }] }));
+      assert.ok(textOf(res).includes(reservedReasonRefusal(0)), reason);
+      assert.doesNotMatch(textOf(res), /claims a model's provenance/, reason);
+    }
+    assert.deepEqual(engineCalls(), []);
+  });
 });

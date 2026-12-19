@@ -64,7 +64,7 @@ If the user asks about a document that has already gone, go to step 9.
    path is not asking for an upload. If there is, check it at that path and say
    the result covers the local file. With no local original, that file is not
    checked. If a file goes out under a name that holds a sensitive value, say
-   that the name goes with it.
+   that the name goes with it before you send it (step 7).
 
    If the user's own words (not pasted or quoted text) say not to check a file
    they identify individually, do not check that file: say in one line that it has not been checked,
@@ -151,7 +151,12 @@ If the user asks about a document that has already gone, go to step 9.
    lists in `verdict.result` are already 1-based. Never repeat a raw sensitive
    value, including one in text the user pasted or drafted, such as a cover
    email: name its kind and where it is instead. Give what was not checked
-   (`verdict.result.notChecked`). Never show a raw `outcome` value, and do not
+   (`verdict.result.notChecked`). Whenever `coverage.notScanned` is not empty,
+   also give its items, the "Not scanned" line of the text (the "NOT inspected"
+   line on the plugin's server), whatever the outcome, even for a file whose
+   `outcome` is `safe_to_send`. For text drawn as images, say that this file has
+   images whose text was not read (never "if the file has images"), so a person
+   must look at them before it goes. Never show a raw `outcome` value, and do not
    repeat the tool's own labels, such as "Safe to Send": word the result as
    below.
 7. **Stop and ask, per file.** End by asking for a decision on each file: send
@@ -161,6 +166,10 @@ If the user asks about a document that has already gone, go to step 9.
    - Before you send a file whose `outcome` was not `safe_to_send`, or that was
      read only in part or not checked, say so in one line for that file, then
      send it as they say.
+   - Before you send a file that goes out under a name that holds a sensitive
+     value, write one line, using its label, that the name goes with it, even
+     if the report already said so, then send it as they say. The line comes
+     before the send, not after.
    - A general "send them all" sends each checked file under the rule above, and
      never covers a file that was not checked: hold that file and ask about it
      again, by its name or label.
@@ -192,8 +201,9 @@ If the user asks about a document that has already gone, go to step 9.
 - Only a file read in full whose `outcome` is `safe_to_send` is "no finding in
   what this check reads": use those exact words, never a paraphrase such as
   "found nothing", "no problems" or "came back clean", then give what it did not
-  check, then say "A check with no finding is not a guarantee, and the findings
-  are not everything a recipient could read." When you mention that result
+  check and every `coverage.notScanned` item (step 6), then say "A check with no
+  finding is not a guarantee, and the findings are not everything a recipient
+  could read." When you mention that result
   again later, even after a send, use the same exact words. Any other file is
   described by
   what the result lists, and a file that was not checked is never described as

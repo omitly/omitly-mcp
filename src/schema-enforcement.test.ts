@@ -42,6 +42,7 @@ const COVERAGE = {
   formXobjectsScanned: 0,
   annotationAppearancesScanned: 0,
   pagesFailedCount: 0,
+  pagesWithLargeImages: 0,
 };
 /** omitly#1267: the verdict every check_redaction result now carries. */
 const VERDICT = {

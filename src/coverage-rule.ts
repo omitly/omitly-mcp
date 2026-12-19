@@ -18,7 +18,7 @@
  * (`scan_nonpage_detail`: the AcroForm depth note, the XMP and attachment lines) and a file structure that
  * did not read the same way twice. The native `find` sends none of the matching `*_failed` / `*_unread`
  * fields, so for it these lines are the only evidence. Other disclosures are legitimate limits and do not
- * deny completion: "text drawn as raster images (needs OCR)" and the suspect-font line (omitly#1519).
+ * deny completion: "text drawn as raster images (needs OCR)", "large images were not checked (no OCR)" (omitly#2057; the page it names caps the outcome at needs_review, C6b) and the suspect-font line (omitly#1519).
  */
 export const ENGINE_INCOMPLETE_DISCLOSURES: RegExp[] = [
   /^\d+ page\(s\) are effectively image-only/,
@@ -51,6 +51,8 @@ export function engineIncompleteDisclosure(lines: readonly unknown[]): string | 
 const DISCLOSURE_LABELS: [RegExp, string][] = [
   [/^\d+ page\(s\) are effectively image-only/, "pages that are images only"],
   [/^text drawn as raster images \(needs OCR\)$/, "text drawn as images (not OCR'd)"],
+  // omitly#2057: the engine's `coverage.large_image_pages` line (outcome.ts LARGE_IMAGES_LINE); C6b caps the outcome, this is only its label.
+  [/^large images were not checked \(no OCR\)$/, "large images (not checked)"],
   [/^CID\/Identity-H text with a code not covered by the ToUnicode map/, "text in a font that could not be decoded"],
   [/^text in font\(s\) /, "text whose drawn characters could not be confirmed"],
   [/^Type0\/CID text using a named encoding whose codespace ranges could not be verified/, "text in a font that could not be decoded"],

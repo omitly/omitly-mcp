@@ -89,6 +89,7 @@ import {
   trialClause,
 } from "./removal.js";
 import { outcomeView, readMailboxFacts, readOutcome } from "./decisions.js";
+import { claimsModelProvenance, modelReasonRefusal, WHITE_SPACE } from "./reasonToken.js";
 import {
   enqueueProposal,
   readDesktopPresence,
@@ -310,10 +311,6 @@ function rootGuarded<A extends unknown[], R>(handler: (...args: A) => R | Promis
  */
 const RESERVED_PROVENANCE: readonly string[] = ["AI_PROPOSAL", "OCR_CORRECTED", "MANUAL"];
 
-/** Rust's `char::is_whitespace` (Unicode White_Space), which the CLI's `trim()` removes. Not JS's
- *  `trim()`: that also removes U+FEFF and keeps U+0085, so the two sides would disagree on a reason. */
-const WHITE_SPACE = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
-
 /** The reserved word a caller-supplied `reason` claims, if any: its provenance part (the text before
  *  the first `|` or `=>`, as `provenance_token` in the desktop's `pending_delivery.rs` reads it),
  *  trimmed and ASCII-uppercased (not `toUpperCase()`, which maps `ı` to `I` where the CLI does not). */
@@ -366,7 +363,8 @@ const regionSchema = z.object({
     .describe(
       "audit-log reason, e.g. 'PII: SSN'. Never AI_PROPOSAL, MANUAL or OCR_CORRECTED (before any | or =>, " +
         "in any case): those words are reserved for what a person decided in the Omitly app, and a request " +
-        "that uses one is refused",
+        "that uses one is refused. Never a word beginning MODEL_, TEXT_MATCH or a model label name such as " +
+        "PRIVATE_PERSON either: those are reserved for regions Omitly's own on-device detection found",
     ),
 });
 
@@ -378,8 +376,19 @@ const regionsArg = (what: string) =>
     .array(regionSchema)
     .min(1)
     .superRefine((regions, ctx) => {
-      const n = regions.findIndex((r) => r.reason !== undefined && reservedProvenance(r.reason) !== undefined);
-      if (n >= 0) ctx.addIssue({ code: "custom", path: [n, "reason"], message: reservedReasonRefusal(n) });
+      // The first offending region, whichever rule it breaks (as the engine CLI reports it): a word that
+      // says a person decided (E17), or one that claims a model's provenance (omitly#2041 step 13).
+      for (const [n, r] of regions.entries()) {
+        if (r.reason === undefined) continue;
+        if (reservedProvenance(r.reason) !== undefined) {
+          ctx.addIssue({ code: "custom", path: [n, "reason"], message: reservedReasonRefusal(n) });
+          return;
+        }
+        if (claimsModelProvenance(r.reason)) {
+          ctx.addIssue({ code: "custom", path: [n, "reason"], message: modelReasonRefusal(n) });
+          return;
+        }
+      }
     })
     .describe(what);
 
@@ -856,13 +865,17 @@ const coverageOutputSchema = z
     formXobjectsScanned: z.number().int(),
     annotationAppearancesScanned: z.number().int(),
     pagesFailedCount: z.number().int(),
+    /** omitly#2057 (contract C6b): the number of pages whose images were not checked because they are large or could not be measured;
+     *  `null` when a native engine older than this field said nothing (W19). Appended last (key order is tested). A count above 0 never
+     *  appears beside an outcome better than `needs_review`. */
+    pagesWithLargeImages: z.number().int().min(0).nullable(),
   })
   .strict();
 
 /** Copy only the known-safe fields off the engine's `coverage` object — same
  *  allowlist defense as the other `toOutput*` helpers, and it doubles as the
  *  camelCase reshape `check_redaction`'s handler already needed. */
-function toOutputCoverage(cov: any, notScanned: string[]) {
+function toOutputCoverage(cov: any, notScanned: string[], pagesWithLargeImages: number | null) {
   return {
     pagesScanned: typeof cov.pages_scanned === "number" ? cov.pages_scanned : null,
     pagesTotal: typeof cov.pages_total === "number" ? cov.pages_total : null,
@@ -874,6 +887,7 @@ function toOutputCoverage(cov: any, notScanned: string[]) {
     formXobjectsScanned: cov.form_xobjects_scanned ?? 0,
     annotationAppearancesScanned: cov.annotation_appearances_scanned ?? 0,
     pagesFailedCount: (cov.pages_failed ?? []).length,
+    pagesWithLargeImages,
   };
 }
 
@@ -1160,7 +1174,8 @@ const checkItemSchema = z
   .strict();
 
 /** The desktop Check screen's `CheckResult`, field for field, minus the two
- *  desktop-only fields (`canWrite`, `producer`). */
+ *  desktop-only fields (`canWrite`, `producer`) and `suggestionSources` (omitly#2041 step 14: the
+ *  engine may send it; it is read by `checkResultEngineSchema` and dropped, never output). */
 const checkResultOutputSchema = z
   .object({
     state: CHECK_STATE,
@@ -1192,12 +1207,19 @@ const checkResultOutputSchema = z
 /** What the engine and wasm actually send: the output shape plus the two
  *  desktop-only fields, which are dropped on the way out, and
  *  `decisionChannel` omitted when there is none. Strict — any other field
- *  fails the whole result. */
+ *  fails the whole result.
+ *
+ *  omitly#2041 step 14: `suggestionSources` (the desktop's "where did the regions come from"
+ *  sentences, spec 12.3) is declared HERE ONLY, as an engine input. The engine sends it for a
+ *  verified `human-desktop` report holding a detection region, which is a valid report; refusing it
+ *  would answer `cannot_verify` / `result_invalid` for a good file. `toOutputVerdict` drops it, so
+ *  `checkResultOutputSchema` (the tool's output) stays strict and never carries it. */
 const checkResultEngineSchema = checkResultOutputSchema
   .extend({
     canWrite: z.literal(false),
     producer: z.null(),
     decisionChannel: z.enum(DECISION_CHANNELS).optional(),
+    suggestionSources: z.array(checkItemSchema).max(ITEMS_MAX).optional(),
   })
   .strict();
 
@@ -1267,6 +1289,10 @@ export const checkRedactionOutputSchema = z
       bad(["outcome"], "outcome and verdict.verdict disagree about a pass");
     }
     if (v.survivors.length > 0 && v.outcome !== "not_a_pass") bad(["outcome"], "text confirmed under a redaction mark is not a pass");
+    // omitly#2057 (contract C6b, §6.1): pages with large images beside an outcome better than needs_review is a result this server never builds.
+    if ((v.coverage.pagesWithLargeImages ?? 0) > 0 && (v.outcome === "safe_to_send" || v.outcome === "incomplete")) {
+      bad(["outcome"], "pages with large images are never a pass or an incomplete");
+    }
   });
 
 /** Contract §6.1: the `verify_redaction` result. `verdict` is the reconciled check verdict (never a pass the outcome denies); the old
@@ -1317,7 +1343,7 @@ const UNAVAILABLE = {
  *  and forces `cannot_verify` / `result_invalid`. The engine's `report` is
  *  never copied. A missing verdict is
  *  `check_unavailable`. Never a pass on bad input. */
-function toOutputVerdict(raw: any) {
+export function toOutputVerdict(raw: any) {
   if (!raw || typeof raw !== "object" || !CHECK_STATE.safeParse(raw.verdict).success) {
     return UNAVAILABLE;
   }
@@ -1334,7 +1360,8 @@ function toOutputVerdict(raw: any) {
   if (raw.result !== null && raw.result !== undefined) {
     const parsed = checkResultEngineSchema.safeParse(raw.result);
     if (!parsed.success) return invalid;
-    const { canWrite: _canWrite, producer: _producer, decisionChannel, ...rest } = parsed.data;
+    // omitly#2041 step 14: `suggestionSources` is read (the engine may send it) and dropped here.
+    const { canWrite: _canWrite, producer: _producer, suggestionSources: _suggestionSources, decisionChannel, ...rest } = parsed.data;
     if (rest.state !== raw.verdict || rest.blocking !== raw.blocking) return invalid;
     result = { ...rest, decisionChannel: decisionChannel ?? null };
   } else if (raw.verdict !== "cannot_verify") {
@@ -1681,7 +1708,9 @@ function buildCheckResult(p: PipelineOk, pdfPath: string): { text: string; struc
   const rawNotScanned = [...(cov.not_scanned ?? []), ...((cov.pages_failed ?? []).length ? [`${cov.pages_failed.length} page(s) that could not be parsed`] : [])];
   const labels = [...new Set([...((cov.not_scanned ?? []) as string[]).map(disclosureLabel), ...((cov.pages_failed ?? []).length ? [`${cov.pages_failed.length} page(s) that could not be parsed`] : [])])];
   const scope = `Scanned: ${scanned.join(", ")}.` + (labels.length ? `\nNOT inspected: ${labels.join("; ")}.` : "");
-  const coverage = toOutputCoverage(cov, rawNotScanned);
+  // omitly#2057: the count comes from the parsed scan leg (the same `largeImagePages` `passOutcome` read), `null` under the W19 fallback.
+  const largeImagePages = scanLegOf(p.scan, evaluation ? "wasm" : "native").largeImagePages;
+  const coverage = toOutputCoverage(cov, rawNotScanned, largeImagePages === null ? null : largeImagePages.length);
 
   const byKind: Record<string, number> = {};
   for (const r of [...regions, ...survivors, ...offPage]) byKind[r.kind] = (byKind[r.kind] ?? 0) + 1;
