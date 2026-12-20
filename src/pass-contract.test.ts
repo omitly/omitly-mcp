@@ -176,14 +176,20 @@ const v2res = (state: string, blocking = false) => ({
 });
 const V2_PASS = { result: v2res("safe_to_send"), auditV2Recognized: true, auditV2Overall: "pass", userVerdict: "safe_to_send", blocking: false, auditV2SealValid: true, auditV2ValidationError: null, sealKeyKind: "install" };
 const SEAL_V2 = (over: Record<string, unknown> = {}) => ({ ok: true, verdict: "unsupported_schema", sealValid: null, sealFingerprint: "ab12cd34ef56", pageCount: 2, ...V2_PASS, ...over });
-const SEAL_V1 = (over: Record<string, unknown> = {}) => ({ ok: true, verdict: "verified", sealValid: true, allPassed: true, metadataScrubbed: true, warnings: [], legacyUnboundVerdict: false, sealFingerprint: "ab12cd34ef56", pageCount: 2, ...over });
+// omitly#1821 part C: the engine's reply for the older seal format, and the removed format's own verdict words (no reply may use them now).
+const SEAL_OLDER = (over: Record<string, unknown> = {}) => ({ ok: true, verdict: "seal_older_format", carriesAuditReport: true, sealValid: null, sealFingerprint: null, allPassed: null, metadataScrubbed: null, regionCount: null, pageCount: null, warnings: null, ...over });
+const SEAL_V1 = (over: Record<string, unknown> = {}) => ({ ok: true, verdict: "verified", sealValid: true, allPassed: true, metadataScrubbed: true, warnings: [], sealFingerprint: "ab12cd34ef56", pageCount: 2, ...over });
 const SEAL_DEFECTS: [string, Record<string, unknown>][] = [
   ["a v2 Safe to Send beside auditV2SealValid false (the seal gate failed)", SEAL_V2({ auditV2SealValid: false })],
   ["a v2 Safe to Send with no auditV2SealValid at all", (({ auditV2SealValid: _a, ...x }) => x)(SEAL_V2())],
   ["a v2 Safe to Send beside a validation error", SEAL_V2({ auditV2ValidationError: "applicability could not be recomputed" })],
   ["a v2 Safe to Send beside sealRemoved true", SEAL_V2({ sealRemoved: true })],
-  ["a v1 verified reply with sealRemoved true", SEAL_V1({ sealRemoved: true })],
-  ["a v1 incomplete reply with sealRemoved true", SEAL_V1({ verdict: "incomplete", allPassed: false, sealRemoved: true })],
+  ["a removed-format verified reply with sealRemoved true", SEAL_V1({ sealRemoved: true })],
+  ["a removed-format incomplete reply with sealRemoved true", SEAL_V1({ verdict: "incomplete", allPassed: false, sealRemoved: true })],
+  ["a removed-format verified reply (no longer a verdict at all)", SEAL_V1()],
+  ["an older-format reply with sealRemoved true", SEAL_OLDER({ sealRemoved: true })],
+  ["an older-format reply that claims a valid seal", SEAL_OLDER({ sealValid: true })],
+  ["an older-format reply that claims every check passed", SEAL_OLDER({ allPassed: true, metadataScrubbed: true })],
   ["a v2 report with no overall that still says Safe to Send", SEAL_V2({ auditV2Overall: null })],
   ["a v2 report with no overall and no failed gate named", SEAL_V2({ auditV2Overall: null, userVerdict: "cannot_verify", auditV2SealValid: true })],
   ["a v2 needs_review that is blocking for a non-blocking overall", SEAL_V2({ auditV2Overall: "review_required", userVerdict: "needs_review", blocking: true })],
@@ -201,8 +207,8 @@ test("Codex 3 (full server, both seal tools): a seal reply that contradicts itse
         assert.equal(res.structuredContent, undefined, `${tool} / ${label}`);
         assert.equal(parseSealReply(reply).ok, false, label);
       }
-      // Positive controls (contract §3.5): a v1 and a v2 pass are integrity only, `incomplete`; the file's own word is attributed.
-      r.script({ verify_seal: SEAL_V1() });
+      // Positive controls (contract §3.5): an older-format reply and a v2 pass are `incomplete`; the file's own word is attributed.
+      r.script({ verify_seal: SEAL_OLDER() });
       assert.equal((await r.call(tool)).structuredContent.outcome, "incomplete");
       r.script({ verify_seal: SEAL_V2() });
       const v2 = await r.call(tool);

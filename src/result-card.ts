@@ -79,6 +79,9 @@ export const SEAL_COPY = {
   noReport: "No Omitly audit report found in this PDF",
   unsupportedWithReport: () => "Cannot verify — sealed with a version this app can't check",
   unsupportedNoReport: () => "Sealed with a version this app can't check",
+  // omitly#1821 part C: the owner's words for a file in the older seal format, in the layout of the unsupported state
+  // (title, no row). No line: it never advises an update, and nothing in the file's seal or report is repeated.
+  olderFormat: "Older seal format this version no longer checks",
   removedLine:
     "This file carries a sealed Omitly report, but its seal is gone — usually because the file was re-saved in another app. It cannot be confirmed unaltered. Ask the sender for the original file.",
   unsupportedWithReportLine:
@@ -604,8 +607,6 @@ function reportRecordLabel(er: Json | null): string | null {
   if (uv === "safe_to_send") return "nothing to review";
   if (uv === "needs_review") return er.blocking === true ? "a failed redaction" : "items to review";
   if (uv === "cannot_verify") return "that it could not be checked";
-  if (er.verifierVerdict === "verified") return "no failed region";
-  if (er.verifierVerdict === "incomplete") return "a failed region";
   return null;
 }
 
@@ -628,6 +629,7 @@ export function sealLook(sc: Json): SealLook {
       ? { look, title: SEAL_COPY.unsupportedWithReport(), line: SEAL_COPY.unsupportedWithReportLine }
       : { look, title: SEAL_COPY.unsupportedNoReport(), line: SEAL_COPY.unsupportedNoReportLine };
   }
+  if (state === "older_format") return { look, title: SEAL_COPY.olderFormat, line: "" };
   if (state === "held") {
     const title = outcome === "not_a_pass" ? SEAL_COPY.intactNotPassed : outcome === "needs_review" ? SEAL_COPY.heldReview : SEAL_COPY.heldNotACheck;
     return { look, title, line: SEAL_COPY.unchangedLine };
@@ -646,14 +648,12 @@ export function buildSealModel(sc: Json, pdfPath: string | null, ctx: CardContex
     rows.push({ marker, family, label: MARKER_LABEL[marker] ?? "", text });
 
   const state = seal.state;
-  const eraLabel = typeof seal.eraLabel === "string" && seal.eraLabel.length > 0 ? seal.eraLabel : null;
   const keyKind = seal.keyKind === "one_time" || seal.keyKind === "install" ? seal.keyKind : null;
   const fingerprint = typeof seal.fingerprint === "string" && /^[0-9A-Fa-f:]{1,200}$/.test(seal.fingerprint) ? seal.fingerprint : null; // v0.2.3: the same colon-hex gate as the text
 
   if (state === "held") {
-    // Name an algorithm only with evidence: the v1 era label, or a v2 report whose engine also reports the key kind.
-    if (eraLabel !== null) row("ℹ", "blue", "Seal v1 · Ed25519");
-    else if (er && er.userVerdict !== null && er.userVerdict !== undefined && keyKind !== null) row("ℹ", "blue", "Seal v2 · ML-DSA-87 with ECDSA P-384");
+    // Name an algorithm only with evidence: a v2 report whose engine also reports the key kind.
+    if (er && er.userVerdict !== null && er.userVerdict !== undefined && keyKind !== null) row("ℹ", "blue", "Seal v2 · ML-DSA-87 with ECDSA P-384");
     row("ℹ", "blue", fingerprint ? `Key fingerprint ${shortEnds(fingerprint)}${keyKind === "one_time" ? " (one-time key)" : keyKind === "install" ? " (per-install key)" : ""}` : "Key: a key this engine does not report");
     const label = reportRecordLabel(er);
     if (label) row("ℹ", "blue", `The file's own report records: ${label}`);
@@ -665,7 +665,6 @@ export function buildSealModel(sc: Json, pdfPath: string | null, ctx: CardContex
     if (state === "invalid") row("✗", "red", SEAL_COPY.signatureMismatchRow);
     if ((er && er.carriesAuditReport === true) || state === "removed") row("✗", "red", SEAL_COPY.reportPresentRow);
   }
-  if (eraLabel !== null) row("ℹ", "blue", `Seal format: ${eraLabel}`);
 
   const sections: CardSection[] = rows.length
     ? [{ key: "seal", heading: "SEAL", family: sl.look === "blocking" ? "red" : "blue", count: rows.length, open: ctx.openOverrides?.seal ?? true, items: rows }]

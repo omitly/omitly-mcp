@@ -71,73 +71,51 @@ const sealGold = (end: string) => gold(native.verify_seal, end);
 
 // ---- 1. [P1] legacy v1 seal replies -------------------------------------------------------------------------------------------------
 
-/** What a CURRENT-build v1 seal reply looks like: the real legacy golden without the legacy flag and its CAUTION line
- *  (omitly-seal lib.rs:1087 adds that line exactly when `legacy_unbound_verdict` is true). Real v1 seals are no longer minted. */
-const currentV1 = () => {
-  const g = sealGold("positive/clean-sealed.pdf");
-  g.legacyUnboundVerdict = false;
-  g.warnings = g.warnings.filter((w: string) => !w.startsWith("CAUTION:"));
-  return g;
-};
-
-test("1: a v1 'verified' needs metadataScrubbed and no engine warning to read as a pass, and a legacy integrity-only seal is not a clean pass (real clean-sealed golden)", async () => {
-  const legacy = sealGold("positive/clean-sealed.pdf");
-  assert.equal(legacy.legacyUnboundVerdict, true, "the real vector is a pre-#506 seal");
-  assert.equal(parseSealReply(legacy).ok, true, "a real reply is read");
-  assert.equal(parseSealReply(currentV1()).ok, true, "positive control: a current-build v1 pass");
+/** omitly#1821 part C: this section was the v1 'verified' pass rules (metadataScrubbed, engine warnings, the pre-#506 CAUTION line). The engine no longer
+ *  verifies a v1 seal, so none of them can arise: the real clean-sealed.pdf golden is now the older-format answer, and a reply in the removed
+ *  format's shape is refused outright. What stays true, and is held here, is the contract's own point: no seal result is a pass, and a reply
+ *  that has a field the older format cannot have is no seal reply. */
+test("1: the real clean-sealed golden is the older-format answer, never a pass, and a reply in the removed format's shape is refused (real golden)", async () => {
+  const real = sealGold("positive/clean-sealed.pdf");
+  assert.equal(real.verdict, "seal_older_format", "the real vector");
+  assert.equal(parseSealReply(real).ok, true, "a real reply is read");
   const DEFECTS: [string, (g: any) => void][] = [
-    ["metadataScrubbed false", (g) => { g.metadataScrubbed = false; }],
-    ["an engine warning", (g) => { g.warnings.push("Page 1: inline image content could not be analysed"); }],
-    ["metadataScrubbed and warnings deleted", (g) => { delete g.metadataScrubbed; delete g.warnings; }],
-    ["warnings deleted", (g) => { delete g.warnings; }],
-    ["metadataScrubbed null", (g) => { g.metadataScrubbed = null; }],
-    ["the legacy flag deleted", (g) => { delete g.legacyUnboundVerdict; }],
-    ["a CAUTION line without the legacy flag", (g) => { g.warnings.push("CAUTION: this file was sealed by a build predating the omitly#506 sign-path gate — a valid seal here proves integrity since sealing, not that the verdict describes this content"); }],
+    ["a valid seal claimed", (g) => { g.sealValid = true; }],
+    ["allPassed claimed", (g) => { g.allPassed = true; }],
+    ["metadataScrubbed claimed", (g) => { g.metadataScrubbed = true; }],
+    ["a warnings list claimed", (g) => { g.warnings = []; }],
+    ["a region count claimed", (g) => { g.regionCount = 3; }],
+    ["carriesAuditReport deleted", (g) => { delete g.carriesAuditReport; }],
+    ["the removed verified verdict", (g) => { g.verdict = "verified"; g.sealValid = true; g.allPassed = true; g.metadataScrubbed = true; g.warnings = []; g.legacyUnboundVerdict = false; }],
+    ["the removed incomplete verdict", (g) => { g.verdict = "incomplete"; g.sealValid = true; g.allPassed = false; }],
   ];
   const r = await rig();
   try {
-    r.script({ verify_seal: currentV1() });
-    for (const tool of ["verify_seal", "verify_document"]) {
-      const ok = await r.call(tool);
-      // Contract §3.5: no seal result is a pass; a current-build v1 pass is S8, `incomplete`, look `cannot`.
-      assert.equal(ok.structuredContent.outcome, "incomplete", `${tool}: positive control`);
-      assert.match(cardOf(ok.structuredContent), /data-look="cannot"/);
-    }
-    for (const [label, mutate] of DEFECTS) {
-      const g = currentV1();
-      mutate(g);
-      // A reply with a field missing, an engine warning or a legacy flag that contradicts its caution is no seal reply (execution
-      // failure); metadata that was not scrubbed is a reply, read as a review.
-      const read = label === "metadataScrubbed false" || label === "an engine warning" || label === "a CAUTION line without the legacy flag"; // errata C1: a report's own CAUTION-looking line is a report warning (S7) // contract §3.5: S6 and S7 are reads (needs_review), not failures
-      assert.equal(parseSealReply(g).ok, read, label);
-      r.script({ verify_seal: g });
-      for (const tool of ["verify_seal", "verify_document"]) {
-        const res = await r.call(tool);
-        if (!read) assert.equal(res.isError, true, `${tool} / ${label}\n${textOf(res)}`);
-        assert.doesNotMatch(textOf(res), POSITIVE, `${tool} / ${label}\n${textOf(res)}`);
-        assert.notEqual(res.structuredContent?.outcome, "safe_to_send", `${tool} / ${label}`);
-        if (label === "an engine warning" || label === "a CAUTION line without the legacy flag") assert.equal(res.structuredContent.outcome, "needs_review", `${tool} / ${label}: S7`);
-        if (res.structuredContent) assert.doesNotMatch(cardOf(res.structuredContent, res.isError), /data-look="safe"/, `${tool} / ${label}: a green card`);
-      }
-    }
-    // The real legacy seal: integrity only, never a clean document pass, and said so.
-    r.script({ verify_seal: legacy });
+    r.script({ verify_seal: real });
     for (const tool of ["verify_seal", "verify_document"]) {
       const res = await r.call(tool);
       assert.equal(res.isError, false, tool);
-      assert.equal(res.structuredContent.outcome, "incomplete", `${tool}: a legacy seal`);
+      assert.equal(res.structuredContent.outcome, "incomplete", `${tool}: the older format`);
+      assert.equal(res.structuredContent.seal.state, "older_format", tool);
       assert.ok(textOf(res).startsWith("⚠️"), textOf(res));
+      assert.match(textOf(res), /Older seal format this version no longer checks/);
       assert.doesNotMatch(textOf(res), POSITIVE, textOf(res));
+      assert.match(cardOf(res.structuredContent), /data-look="cannot"/);
       assert.doesNotMatch(cardOf(res.structuredContent), /data-look="safe"/);
     }
-    // Metadata not scrubbed (a request to preserve it is not told apart from a failure): needs review, not green.
-    const g = currentV1();
-    g.metadataScrubbed = false;
-    r.script({ verify_seal: g });
-    const m = await r.call("verify_seal");
-    assert.equal(m.isError, false);
-    assert.equal(m.structuredContent.outcome, "needs_review");
-    assert.doesNotMatch(cardOf(m.structuredContent), /data-look="safe"/);
+    for (const [label, mutate] of DEFECTS) {
+      const g = clone(real);
+      mutate(g);
+      // Each is no seal reply at all: an execution failure, never a verdict and never a pass.
+      assert.equal(parseSealReply(g).ok, false, label);
+      r.script({ verify_seal: g });
+      for (const tool of ["verify_seal", "verify_document"]) {
+        const res = await r.call(tool);
+        assert.equal(res.isError, true, `${tool} / ${label}\n${textOf(res)}`);
+        assert.doesNotMatch(textOf(res), POSITIVE, `${tool} / ${label}\n${textOf(res)}`);
+        assert.notEqual(res.structuredContent?.outcome, "safe_to_send", `${tool} / ${label}`);
+      }
+    }
   } finally {
     await r.close();
   }

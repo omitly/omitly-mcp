@@ -133,9 +133,12 @@ check.
   "Verify a redacted PDF"); do not report a pass or a fail. Neither tool re-scans for leftover PII.
   `seal_unsupported_version` means the verifier is too old: report it as
   indeterminate. `no_report` means there is no Omitly report to check, which
-  does not mean the file is unsafe. Treat any verdict other than `verified` as
-  "do not rely on this file's audit trail". **A valid seal is INTEGRITY, not
-  IDENTITY**: the signing key travels inside the file, so `verified` means
+  does not mean the file is unsafe. `seal_older_format` ("Older seal format
+  this version no longer checks") means the file carries a seal or report in an
+  older Omitly format: it is neither valid nor "no seal", and nothing in it is
+  evidence either way. Treat any verdict this tool does not mark as a held seal
+  as "do not rely on this file's audit trail". **A valid seal is INTEGRITY, not
+  IDENTITY**: the signing key travels inside the file, so a held seal means
   "unchanged since sealed by whoever holds this key", never "produced by
   Omitly". Point the user at `sealFingerprint` for an out-of-band origin check.
 - **Licence or trial questions** → `check_license` (native engine only).

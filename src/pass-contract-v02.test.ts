@@ -126,7 +126,12 @@ test("T14 [stub]: a file over the free check's size limit with a survivor from t
 test("T3/T11/T14: every seal golden through verify_seal and verify_document: never a pass; the outcome is the seal table's; the card follows", async () => {
   const EXPECT: Record<string, Outcome> = {
     "positive/clean-sealed.pdf": "incomplete", "positive/seal-at-boundary.pdf": "incomplete", "compat/v3.2.0.pdf": "incomplete", "compat/v5.3.0.pdf": "incomplete",
-    "negative/stripped-seal.pdf": "not_a_pass", "negative/tampered-content.pdf": "not_a_pass", "negative/forged-signature.pdf": "not_a_pass", "negative/corrupt-audit-json.pdf": "incomplete",
+    // omitly#1821 part C: every v1 vector is the older-format answer (S9, `incomplete`): the file's seal and report are not read, so there is no
+    // removed-seal or invalid-seal alarm to raise either.
+    "negative/stripped-seal.pdf": "incomplete", "negative/tampered-content.pdf": "incomplete", "negative/forged-signature.pdf": "incomplete", "negative/corrupt-audit-json.pdf": "incomplete",
+    // omitly#1821 part C review: a report in the older schema beside a seal v2 that does not bind it (29: wrong binding, 31: none) is a FAILED seal,
+    // `seal_invalid`: not_a_pass. A seal that binds it (01b) keeps the older-format answer.
+    "seal-v2/29-report-binding-wrong.pdf": "not_a_pass", "seal-v2/31-report-binding-absent.pdf": "not_a_pass", "seal-v2/01b-valid-with-bound-report.pdf": "incomplete",
   };
   const r = await rig("stub", null);
   try {

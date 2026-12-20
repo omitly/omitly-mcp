@@ -33,14 +33,13 @@ const SAFE_RESULT = {
 const golden = (f: string) => fill(JSON.parse(readFileSync(path.join(DIR, f), "utf8")).response);
 
 test("the seal goldens parse", { skip }, () => {
-  for (const f of ["verify_seal.json", "verify_seal_v2.json", "verify_seal_unsupported_version.json", "verify_seal_format_v2.json"]) {
+  for (const f of ["verify_seal_older_format.json", "verify_seal_v2.json", "verify_seal_unsupported_version.json", "verify_seal_format_v2.json"]) {
     // The v2 goldens do not list `sealValid`, which the engine always sends (null for a v2 report:
     // crates/omitly-cli/src/main.rs, the `unsupported_schema` reply).
     const g: any = golden(f);
-    // The contract goldens list only some of a verified reply's fields: the engine also always sends `metadataScrubbed`, `warnings` and
-    // `legacyUnboundVerdict` (main.rs verified reply), replayed here as a current-build report.
-    // Likewise `carriesAuditReport` on an unsupported version (the engine's `seal_unsupported_version` reply).
-    const r = parseSealReply(g.verdict === "unsupported_schema" ? { sealValid: null, ...g, ...(g.result ? { result: SAFE_RESULT } : {}) } : g.verdict === "seal_unsupported_version" ? { carriesAuditReport: false, ...g } : g.verdict === "verified" ? { metadataScrubbed: true, warnings: [], ...g, legacyUnboundVerdict: false } : g);
+    // `carriesAuditReport` on an unsupported version (the engine's `seal_unsupported_version` reply).
+    // omitly#1821 part C: the older-format golden is read as it stands (sealValid null, every claim null).
+    const r = parseSealReply(g.verdict === "unsupported_schema" ? { sealValid: null, ...g, ...(g.result ? { result: SAFE_RESULT } : {}) } : g.verdict === "seal_unsupported_version" ? { carriesAuditReport: false, ...g } : g);
     assert.equal(r.ok, true, `${f}: ${r.ok ? "" : r.reason}`);
   }
 });

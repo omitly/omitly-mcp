@@ -134,17 +134,23 @@ test("native goldens: every real `locate_text` reply is read", () => {
 
 /** What each real seal reply is, through the whole chain: parser, normaliser, outcome. */
 const SEAL_EXPECT: Record<string, { verdict: string; userVerdict: string | null; sealRemoved: boolean; outcome: string }> = {
-  // A real pre-#506 seal: integrity since sealing only, not a clean document pass (lib.rs:1087 adds the CAUTION line).
-  "docs/test-vectors/positive/clean-sealed.pdf": { verdict: "verified", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
-  "docs/test-vectors/positive/seal-at-boundary.pdf": { verdict: "no_report", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
-  "docs/test-vectors/compat/v3.2.0.pdf": { verdict: "unsupported_schema", userVerdict: "cannot_verify", sealRemoved: false, outcome: "incomplete" },
+  // omitly#1821 part C: every sealed v1 vector (and the v3.2.0 file, whose report is in the older schema) is the older-format
+  // answer: never valid, never "no seal", never a removed or invalid seal, whatever the file's report says.
+  "docs/test-vectors/positive/clean-sealed.pdf": { verdict: "seal_older_format", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
+  "docs/test-vectors/positive/seal-at-boundary.pdf": { verdict: "seal_older_format", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
+  "docs/test-vectors/compat/v3.2.0.pdf": { verdict: "seal_older_format", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
   "docs/test-vectors/compat/v5.3.0.pdf": { verdict: "unsupported_schema", userVerdict: "safe_to_send", sealRemoved: false, outcome: "incomplete" }, // the file's own report says nothing to review; a seal is not a check
-  "docs/test-vectors/negative/stripped-seal.pdf": { verdict: "seal_invalid", userVerdict: null, sealRemoved: true, outcome: "not_a_pass" },
-  "docs/test-vectors/negative/tampered-content.pdf": { verdict: "seal_invalid", userVerdict: null, sealRemoved: false, outcome: "not_a_pass" },
-  "docs/test-vectors/negative/forged-signature.pdf": { verdict: "seal_invalid", userVerdict: null, sealRemoved: false, outcome: "not_a_pass" },
-  "docs/test-vectors/negative/corrupt-audit-json.pdf": { verdict: "report_unparseable", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
+  "docs/test-vectors/negative/stripped-seal.pdf": { verdict: "seal_older_format", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
+  "docs/test-vectors/negative/tampered-content.pdf": { verdict: "seal_older_format", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
+  "docs/test-vectors/negative/forged-signature.pdf": { verdict: "seal_older_format", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
+  "docs/test-vectors/negative/corrupt-audit-json.pdf": { verdict: "seal_older_format", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
   "tests/fixtures/sample.pdf": { verdict: "no_report", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
   "(redact_entities output of tests/fixtures/sample.pdf)": { verdict: "unsupported_schema", userVerdict: "safe_to_send", sealRemoved: false, outcome: "incomplete" },
+  // omitly#1821 part C review: a report in the older schema beside a REAL seal v2. A seal that does not bind it (29: wrong binding, 31: none) was
+  // checked and failed: `seal_invalid`, with the v2 seal fields and no report claim. A seal that binds it (01b) keeps the older-format answer.
+  "docs/test-vectors/seal-v2/29-report-binding-wrong.pdf": { verdict: "seal_invalid", userVerdict: null, sealRemoved: false, outcome: "not_a_pass" },
+  "docs/test-vectors/seal-v2/31-report-binding-absent.pdf": { verdict: "seal_invalid", userVerdict: null, sealRemoved: false, outcome: "not_a_pass" },
+  "docs/test-vectors/seal-v2/01b-valid-with-bound-report.pdf": { verdict: "seal_older_format", userVerdict: null, sealRemoved: false, outcome: "incomplete" },
 };
 
 test("native goldens: every real `verify_seal` reply (v1, v2, removed, forged, tampered) is read and gives its outcome", () => {
@@ -165,6 +171,26 @@ test("native goldens: every real `verify_seal` reply (v1, v2, removed, forged, t
   assert.equal(v2.auditV2SealValid, true);
   assert.equal(v2.auditV2ValidationError, null);
   assert.equal(v2.auditV2Overall, "pass");
+  // omitly#1821 part C: a real older-format reply carries no validity and no claim, and no field that reads as one.
+  for (const e of native.verify_seal.filter((x: any) => x.reply.verdict === "seal_older_format")) {
+    assert.equal(e.reply.sealValid, null, e.pdf);
+    for (const k of ["allPassed", "metadataScrubbed", "regionCount", "pageCount", "warnings", "inputSha256", "outputSha256", "sourceFilename", "outputFilename", "sealFingerprint"]) {
+      assert.equal(e.reply[k], null, `${e.pdf}: ${k}`);
+    }
+    assert.equal(typeof e.reply.carriesAuditReport, "boolean", e.pdf);
+  }
+  assert.equal(native.verify_seal.filter((x: any) => x.reply.verdict === "seal_older_format").length, 8, "every v1 vector, compat/v3.2.0.pdf and vector 01b");
+  // A failed seal beside an older-schema report: no claim, the seal's own fields present.
+  for (const f of ["29-report-binding-wrong.pdf", "31-report-binding-absent.pdf"]) {
+    const r = native.verify_seal.find((e: any) => e.pdf.endsWith(f)).reply;
+    assert.equal(r.verdict, "seal_invalid", f);
+    assert.equal(r.sealValid, false, f);
+    assert.equal(r.sealVersion, "v2", f);
+    assert.ok(Array.isArray(r.sealLegs) && r.sealLegs.length > 0, f);
+    for (const k of ["allPassed", "metadataScrubbed", "regionCount", "pageCount", "warnings", "inputSha256", "outputSha256", "sourceFilename", "outputFilename"]) {
+      assert.equal(r[k], null, `${f}: ${k}`);
+    }
+  }
 });
 
 test("native goldens: the real sidecar `verify` replies (a pass, and a fail over text that still renders) are read", () => {

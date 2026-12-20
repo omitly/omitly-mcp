@@ -61,7 +61,7 @@ function tinyPdf(): Buffer {
   return Buffer.from(pdf, "latin1");
 }
 
-/** A stub engine that answers `verify_seal` with a v1-verified result, so the seal tools run
+/** A stub engine that answers `verify_seal` with the older-format result (omitly#1821 part C), so the seal tools run
  *  without a native build. */
 function stubEngine(root: string): string {
   const bin = path.join(root, "stub-engine.mjs");
@@ -71,7 +71,7 @@ function stubEngine(root: string): string {
 import { readFileSync } from "node:fs";
 const req = JSON.parse(readFileSync(0, "utf8"));
 if (req.command === "verify_seal") {
-  process.stdout.write(JSON.stringify({ ok: true, verdict: "verified", sealValid: true, allPassed: true, metadataScrubbed: true, warnings: [], legacyUnboundVerdict: false, pageCount: 2, sealFingerprint: "ab12cd34ef56", sealEraLabel: "classical-era seal (v1)" }));
+  process.stdout.write(JSON.stringify({ ok: true, verdict: "seal_older_format", carriesAuditReport: true, sealValid: null, sealFingerprint: null, allPassed: null, metadataScrubbed: null, regionCount: null, pageCount: null, warnings: null }));
 } else {
   process.stdout.write(JSON.stringify({ ok: false, error: "unexpected command " + req.command }));
 }
@@ -202,7 +202,7 @@ test("the card adds no field to check_redaction's output schema (byte-identical 
         } else {
           // Contract §6.1: the seal tools' schema is the new envelope { outcome, seal, embeddedReport }; there is no top-level verdict.
           assert.deepEqual(Object.keys(schema.properties).sort(), ["embeddedReport", "outcome", "seal"], `${name} (ui=${ui})`);
-          assert.deepEqual(schema.properties.seal.properties.state.enum, ["held", "invalid", "removed", "none", "unsupported"], name);
+          assert.deepEqual(schema.properties.seal.properties.state.enum, ["held", "invalid", "removed", "none", "unsupported", "older_format"], name);
           assert.ok(schema.required.includes("seal"), name);
         }
       }

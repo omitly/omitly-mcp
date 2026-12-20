@@ -7,6 +7,8 @@
  * `check_presented`). Returns JSON
  * `{ verdict: "safe_to_send"|"needs_review"|"cannot_verify", blocking,
  * result: <CheckResult>, report: <audit v2 report>|null, reason_code }`.
+ * The report is unsealed (omitly#1821): its `signature` is `null`, because
+ * no seal covers a browser check.
  *
  * The three states are verdicts about the CHECK, scoped to what it covers
  * (`result.checked` / `result.not_checked`), never a statement that the

@@ -67,8 +67,8 @@ import {
   DECISION_CHANNELS,
   isProductNotice,
   normalizeSealResult,
+  OLDER_SEAL_FORMAT_TEXT,
   SEAL_REMOVED_SUMMARY,
-  sealEraLine,
   sealKeyLine,
   SEAL_KEY_KINDS,
   SEAL_VERDICTS,
@@ -891,21 +891,6 @@ function toOutputCoverage(cov: any, notScanned: string[], pagesWithLargeImages: 
   };
 }
 
-const licenseProvenanceOutputSchema = z
-  .object({
-    valid: z.boolean(),
-    licenseId: z.string(),
-    // omitly#446: buyer-asserted, never an identity claim.
-    licensedTo: z
-      .string()
-      .describe(
-        "The name the buyer entered at checkout. The vendor licence chain signs it, but Omitly does not verify who the buyer is: report it as the name given by the buyer, never as a verified identity.",
-      ),
-    product: z.string(),
-    reason: z.string().nullable(),
-  })
-  .strict();
-
 /** Mirrors `NormalizedSealResult` (seal.ts) minus its internal `ok` — every
  *  field here is already hardened by `normalizeSealResult` (unrecognized
  *  verdicts collapse to `seal_invalid`/`sealValid:false`), and this is the
@@ -947,7 +932,6 @@ const embeddedReportSchema = z
     regionCount: z.number().int().nullable(),
     pageCount: z.number().int().nullable(),
     warnings: z.array(z.string()).nullable(),
-    licenseProvenance: licenseProvenanceOutputSchema.nullable(),
     inputSha256: z.string().nullable(),
     outputSha256: z.string().nullable(),
     sourceFilename: z.string().nullable(),
@@ -964,10 +948,8 @@ export const verifySealOutputSchema = z
     outcome: z.enum(OUTCOMES),
     seal: z
       .object({
-        state: z.enum(["held", "invalid", "removed", "none", "unsupported"]),
+        state: z.enum(["held", "invalid", "removed", "none", "unsupported", "older_format"]),
         version: z.string().nullable(),
-        /** omitly#1588 (SEAL-SPEC-v2 §11.1): "classical-era seal (v1)" for a v1 seal, whatever its verdict; null otherwise. */
-        eraLabel: z.string().nullable(),
         fingerprint: z.string().nullable(),
         /** omitly#1792: "one_time" = made for this one output; "install" = no one-time marker; null = v1 / not verified. A label. */
         keyKind: z.enum(SEAL_KEY_KINDS).nullable(),
@@ -988,7 +970,6 @@ function toOutputSeal(res: NormalizedSealResult, issued: Issued) {
     seal: {
       state: sealState(res),
       version: res.sealVersion,
-      eraLabel: res.sealEraLabel,
       fingerprint: res.sealFingerprint,
       keyKind: res.sealKeyKind,
     },
@@ -1004,7 +985,6 @@ function toOutputSeal(res: NormalizedSealResult, issued: Issued) {
           regionCount: res.regionCount,
           pageCount: res.pageCount,
           warnings: res.warnings,
-          licenseProvenance: res.licenseProvenance,
           inputSha256: res.inputSha256,
           outputSha256: res.outputSha256,
           sourceFilename: res.sourceFilename,
@@ -1021,8 +1001,6 @@ function reportLabel(res: NormalizedSealResult): string | null {
   if (res.userVerdict === "safe_to_send") return "nothing to review";
   if (res.userVerdict === "needs_review") return res.blocking ? "a failed redaction" : "items to review";
   if (res.userVerdict === "cannot_verify") return "that it could not be checked";
-  if (res.verdict === "verified") return "no failed region";
-  if (res.verdict === "incomplete") return "a failed region";
   return null;
 }
 
@@ -1039,6 +1017,9 @@ function sealText(res: NormalizedSealResult, issued: Issued, tool: "verify_seal"
       // v0.2.1 (errata 3): the version token is the file's own string, so it stays in `seal.version` (structured) and is not shown here.
       `⚠️ This file carries a seal version this verifier does not implement. Nothing was cryptographically checked.` +
       (res.carriesAuditReport ? " The file DOES carry an Omitly audit report, which raises the stakes: treat this as needing escalation." : " No Omitly audit report was found alongside it.");
+  } else if (state === "older_format") {
+    // omitly#1821 part C: the owner's words, no advice to update, nothing repeated from the file's seal or report.
+    body = `⚠️ ${OLDER_SEAL_FORMAT_TEXT}. Nothing in this file's seal or report was read, so none of it is evidence either way.`;
   } else if (state === "none") {
     body = "⚠️ No Omitly audit report or seal that this verifier can check was found in this document, so there is nothing here for this tool to verify.";
   } else {
@@ -1051,7 +1032,6 @@ function sealText(res: NormalizedSealResult, issued: Issued, tool: "verify_seal"
   return (
     issued.lead +
     body +
-    sealEraLine(res) +
     sealKeyLine(res) +
     (tool === "verify_document" ? "\nThis does not check the document's content. Run check_redaction for that." : "")
   );
@@ -1059,7 +1039,7 @@ function sealText(res: NormalizedSealResult, issued: Issued, tool: "verify_seal"
 
 /** Shared core for `verify_seal` and `verify_document` (omitly#113) — both
  *  tools check exactly the same thing (the CLI's `verify_seal` engine
- *  command: the embedded audit report + whole-file seal, v1 or v2) and only
+ *  command: the embedded audit report + whole-file seal, v2; the older v1 format is answered, not checked) and only
  *  differ in their tool name/description and the wording of their summary
  *  text, so the confine → runEngine → normalize → schema-check pipeline
  *  lives here once. Currently native-engine-only — there is no wasm
@@ -1085,8 +1065,8 @@ async function runSealVerification(
   if (typeof raw.verdict !== "string" || !(SEAL_VERDICTS as readonly string[]).includes(raw.verdict)) {
     return { ok: false, errorText: "Seal check failed to run: the engine returned no recognised verdict." };
   }
-  // omitly#1864: parse, don't trust. A v1 pass needs a valid seal and allPassed; no verdict word may
-  // carry the other vocabulary's pass. Anything else is a failure to run, never a seal verdict.
+  // omitly#1864: parse, don't trust. A reply that contradicts itself (the older format with a claim, a v2 verdict beside a
+  // failed gate) is a failure to run, never a seal verdict.
   const parsedSeal = parseSealReply(raw);
   if (!parsedSeal.ok) {
     return { ok: false, errorText: `Seal check failed to run: ${unusableReplyMessage("seal", parsedSeal.reason)}` };
@@ -2499,7 +2479,7 @@ registerAppTool(
   {
     description:
       "Verify a PDF's embedded Omitly audit report and whole-file " +
-      "tamper-evidence seal (v1: Ed25519; v2: ML-DSA-87 with ECDSA P-384) — on-device, nothing uploaded. Distinct from " +
+      "tamper-evidence seal (v2: ML-DSA-87 with ECDSA P-384) — on-device, nothing uploaded. Distinct from " +
       "`verify_redaction`: that tool re-checks whether redacted regions are " +
       "still empty; this tool cryptographically checks whether the delivered " +
       "bytes have changed since they were sealed. The seal proves INTEGRITY, " +
@@ -2513,7 +2493,8 @@ registerAppTool(
       "path, so this always needs OMITLY_ENGINE_DIR/OMITLY_REDACT_BIN. A " +
       "`seal_unsupported_version` verdict means this verifier is too old to " +
       "check the seal at all — that is neither a pass nor a fail; update the " +
-      "verifier rather than trusting or rejecting the file on that basis. " +
+      "verifier rather than trusting or rejecting the file on that basis. A `seal_older_format` verdict means the file carries a seal (or a report) " +
+      "in an older Omitly format that this version no longer checks: it is neither valid nor 'no seal', and no claim from the file's report is returned. " +
       "`outcome` is the only verdict field and a seal tool never gives `safe_to_send`: a seal is integrity, not a check of the content (run `check_redaction`). isError false does not mean the file is safe. isError true means the check could not run.",
     inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the PDF to check for an Omitly audit report and seal"),
@@ -2550,11 +2531,13 @@ registerAppTool(
   {
     description:
       "Reports whether a received PDF's embedded Omitly audit report and whole-file seal still verify " +
-      "(v1: Ed25519; v2: ML-DSA-87 with ECDSA P-384) — on-device, needs the native engine, no licence required. " +
+      "(v2: ML-DSA-87 with ECDSA P-384) — on-device, needs the native engine, no licence required. " +
       "A seal shows integrity, not origin, and is not a check of the content: the signing key travels with the file, " +
       "so a valid seal means 'unchanged since sealed by the holder of this key', never 'produced by Omitly', and anyone can seal a file with " +
       "their own key. This tool never gives `safe_to_send`; for the content, run `check_redaction`. A `seal_unsupported_version` verdict " +
       "means this verifier is too old to check the seal at all; update the verifier rather than trusting or rejecting the file on that basis. " +
+      "A `seal_older_format` verdict means the file carries a seal (or a report) in an older Omitly format that this version no longer checks: " +
+      "it is neither valid nor 'no seal', no claim from the file's report is returned, and the outcome is never a pass. " +
       "`outcome` is the only verdict field; isError false does not mean the file is safe. isError true means the check could not run.",
     inputSchema: z.object({
       pdfPath: z.string().describe("absolute path to the PDF to check for an Omitly audit report and seal"),

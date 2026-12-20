@@ -154,21 +154,23 @@ test("capped: worst(base ?? incomplete, ...caps); never upgrades; capped(null, [
 const seal = (name: string) => clone(native.verify_seal.find((e: any) => e.pdf.endsWith(name)).reply);
 const sealOutcomeOf = (reply: any) => capped(null, sealCaps(normalizeSealResult(reply))).outcome;
 
-test("sealCaps S1-S8 over the real seal goldens: never safe_to_send; the first matching row decides", () => {
-  assert.equal(sealOutcomeOf(seal("stripped-seal.pdf")), "not_a_pass", "S1 removed");
-  assert.equal(sealOutcomeOf(seal("tampered-content.pdf")), "not_a_pass", "S2 invalid");
-  assert.equal(sealOutcomeOf(seal("forged-signature.pdf")), "not_a_pass", "S2 invalid");
-  assert.equal(sealOutcomeOf(seal("corrupt-audit-json.pdf")), "incomplete", "S8 report_unparseable with a held seal");
-  assert.equal(sealOutcomeOf(seal("clean-sealed.pdf")), "incomplete", "S8: a legacy v1 pass");
+test("sealCaps S1-S9 over the real seal goldens: never safe_to_send; the first matching row decides", () => {
+  // omitly#1821 part C: every v1 vector is the older-format answer (S9, `incomplete`): not a removed seal (S1), not an invalid seal (S2),
+  // not "no report": the file's seal and report were not read, so neither alarm nor reassurance follows from them.
+  for (const f of ["stripped-seal.pdf", "tampered-content.pdf", "forged-signature.pdf", "corrupt-audit-json.pdf", "clean-sealed.pdf", "compat/v3.2.0.pdf", "positive/seal-at-boundary.pdf"]) {
+    const n = normalizeSealResult(seal(f));
+    assert.equal(n.verdict, "seal_older_format", f);
+    assert.equal(sealState(n), "older_format", f);
+    assert.equal(sealOutcomeOf(seal(f)), "incomplete", `S9: ${f}`);
+    assert.ok(sealCaps(n).some((c) => c.why === WHY.W20), `S9 names its reason: ${f}`);
+  }
   assert.equal(sealOutcomeOf(seal("compat/v5.3.0.pdf")), "incomplete", "S8: a v2 pass");
-  assert.equal(sealOutcomeOf(seal("compat/v3.2.0.pdf")), "incomplete", "S8: a v2 report with no overall");
-  assert.equal(sealOutcomeOf(seal("positive/seal-at-boundary.pdf")), "incomplete", "S8: no_report");
-  // The synthetic rows change one field of a real reply.
-  const v1 = () => ({ ...seal("clean-sealed.pdf") });
-  assert.equal(sealOutcomeOf({ ...v1(), verdict: "incomplete", allPassed: false }), "not_a_pass", "S3 a held v1 seal over a failed report");
-  assert.equal(sealOutcomeOf({ ...v1(), metadataScrubbed: false }), "needs_review", "S6 metadata not scrubbed");
-  assert.equal(sealOutcomeOf({ ...v1(), warnings: ["Page 1: an engine warning"] }), "needs_review", "S7 an engine warning in a held v1 report");
-  assert.equal(sealOutcomeOf({ ...v1(), warnings: v1().warnings.filter((w: string) => w.startsWith("CAUTION")) }), "incomplete", "a verifier-own line is not an engine warning");
+  // The synthetic rows change one field of a real reply. A reply that claims a pass, a failure or a warning beside the older-format
+  // verdict is still S9: nothing in it is read.
+  const older = () => ({ ...seal("clean-sealed.pdf") });
+  for (const claim of [{ sealValid: true, allPassed: true }, { allPassed: false }, { metadataScrubbed: false }, { warnings: ["Page 1: an engine warning"] }, { sealRemoved: true }]) {
+    assert.equal(sealOutcomeOf({ ...older(), ...claim }), "incomplete", JSON.stringify(claim));
+  }
   const v2 = (o: string, uv: string, blocking: boolean) => ({ ...seal("compat/v5.3.0.pdf"), auditV2Overall: o, userVerdict: uv, blocking });
   assert.equal(sealOutcomeOf(v2("unsafe", "needs_review", true)), "not_a_pass", "S4");
   assert.equal(sealOutcomeOf(v2("review_required", "needs_review", false)), "needs_review", "S5");
@@ -183,14 +185,17 @@ test("sealCaps S1-S8 over the real seal goldens: never safe_to_send; the first m
   assert.ok(sealCaps(normalizeSealResult(seal("compat/v5.3.0.pdf"))).some((c) => c.why === WHY.W8));
 });
 
-test("sealState: removed / invalid / unsupported / held / none, first match (contract §6.1)", () => {
+test("sealState: removed / invalid / unsupported / older_format / held / none, first match (contract §6.1)", () => {
   const state = (n: string) => sealState(normalizeSealResult(seal(n)));
-  assert.equal(state("stripped-seal.pdf"), "removed");
-  assert.equal(state("tampered-content.pdf"), "invalid");
-  assert.equal(state("clean-sealed.pdf"), "held");
+  // omitly#1821 part C: no v1 vector can be removed, invalid or held any more: each is the older-format state. The first four
+  // states are held by synthetic replies, because the engine can no longer produce them for a v1 file.
+  assert.equal(sealState(normalizeSealResult({ ok: true, verdict: "seal_invalid", sealValid: false, sealRemoved: true })), "removed");
+  assert.equal(sealState(normalizeSealResult({ ok: true, verdict: "seal_invalid", sealValid: false })), "invalid");
+  for (const f of ["stripped-seal.pdf", "tampered-content.pdf", "forged-signature.pdf", "corrupt-audit-json.pdf", "clean-sealed.pdf", "compat/v3.2.0.pdf", "positive/seal-at-boundary.pdf"]) {
+    assert.equal(state(f), "older_format", f);
+  }
   assert.equal(state("compat/v5.3.0.pdf"), "held");
-  assert.equal(state("compat/v3.2.0.pdf"), "held", "v2Held = auditV2Recognized and auditV2SealValid (the report has no overall, which is S8, not an unheld seal)");
-  assert.equal(state("positive/seal-at-boundary.pdf"), "held");
+  assert.equal(state("tests/fixtures/sample.pdf"), "none", "no report");
   assert.equal(sealState(normalizeSealResult({ ok: true, verdict: "seal_unsupported_version", sealVersion: "9", carriesAuditReport: false, sealValid: null })), "unsupported");
 });
 

@@ -270,11 +270,11 @@ test("verify_seal: validates outputSchema and leaks nothing", async () => {
     assert.equal(verifySealOutputSchema.safeParse(res.structuredContent).success, true);
     // Contract §3.5: a seal is integrity only; the outcome is never safe_to_send. The file's own report's word is attributed.
     assert.equal(res.structuredContent.outcome, "incomplete");
-    assert.equal(res.structuredContent.embeddedReport.verifierVerdict, "verified");
-    assert.equal(res.structuredContent.embeddedReport.sealValid, true);
-    // omitly#1588: the v1 label is in the structured result AND the text.
-    assert.equal(res.structuredContent.seal.eraLabel, "classical-era seal (v1)");
-    assert.match(res.content[0].text, /Seal format: classical-era seal \(v1\)/);
+    // omitly#1821 part C: the engine's one answer for the older seal format: its own state, no validity, the owner's words.
+    assert.equal(res.structuredContent.embeddedReport.verifierVerdict, "seal_older_format");
+    assert.equal(res.structuredContent.embeddedReport.sealValid, null);
+    assert.equal(res.structuredContent.seal.state, "older_format");
+    assert.match(res.content[0].text, /Older seal format this version no longer checks/);
     assertNoLeak("verify_seal", res);
   });
 });
@@ -290,10 +290,10 @@ test("verify_document: validates outputSchema and leaks nothing", async () => {
     assert.equal(res.isError, false);
     assert.equal(verifySealOutputSchema.safeParse(res.structuredContent).success, true);
     assert.equal(res.structuredContent.outcome, "incomplete");
-    assert.equal(res.structuredContent.embeddedReport.verifierVerdict, "verified");
-    assert.equal(res.structuredContent.embeddedReport.sealValid, true);
-    assert.equal(res.structuredContent.seal.eraLabel, "classical-era seal (v1)");
-    assert.match(res.content[0].text, /Seal format: classical-era seal \(v1\)/);
+    assert.equal(res.structuredContent.embeddedReport.verifierVerdict, "seal_older_format");
+    assert.equal(res.structuredContent.embeddedReport.sealValid, null);
+    assert.equal(res.structuredContent.seal.state, "older_format");
+    assert.match(res.content[0].text, /Older seal format this version no longer checks/);
     assertNoLeak("verify_document", res);
   });
 });

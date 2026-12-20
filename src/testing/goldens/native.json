@@ -1394,7 +1394,7 @@
         "text": "Document properties and metadata read"
        }
       ],
-      "checkedAt": "2026-12-07T23:34:10Z",
+      "checkedAt": "2026-12-19T12:30:57Z",
       "decisionChannel": "none",
       "decisions": [],
       "information": [
@@ -1431,13 +1431,20 @@
       "problems": [],
       "producer": null,
       "reasons": [],
-      "review": [],
+      "review": [
+       {
+        "pages": [
+         1
+        ],
+        "text": "Images on page 1 are large or could not be measured, so what they show was not checked. Omitly does not read text inside images. Look at them before sending."
+       }
+      ],
       "sha256": "6e9535892c1c0241b5ee991bfa13f9aa376125a5f840cb026abbf7b21ac90667",
       "sizeBytes": 2191,
-      "state": "safe_to_send",
-      "summary": "Every mandatory check that applies to this file passed. 1 page checked. 6 of the 15 checks did not apply to this file (below)."
+      "state": "needs_review",
+      "summary": "This file has large images that Omitly did not check. Review them before sending."
      },
-     "verdict": "safe_to_send"
+     "verdict": "needs_review"
     },
     "ok": true
    }
@@ -1580,37 +1587,9 @@
   {
    "pdf": "docs/test-vectors/positive/clean-sealed.pdf",
    "reply": {
-    "allPassed": true,
-    "decisionChannel": null,
-    "inputSha256": "003c3007ce48d69bca4b7d362b48dfd0adc8a18285d6122de83d7c54e740aef2",
-    "legacySchema": true,
-    "legacyUnboundVerdict": true,
-    "licenseProvenance": null,
-    "metadataScrubbed": true,
-    "ok": true,
-    "omitlyVersion": "2.0.0",
-    "outputFilename": "clean-sealed.pdf",
-    "outputSha256": "003c3007ce48d69bca4b7d362b48dfd0adc8a18285d6122de83d7c54e740aef2",
-    "pageCount": 1,
-    "regionCount": 1,
-    "reportSchema": "omitly.audit/v1",
-    "sealEraLabel": "classical-era seal (v1)",
-    "sealFingerprint": "fe:81:2c:12:f3:ab:4c:e6:ac:5d:b6:9a:c3:52:f9:06",
-    "sealValid": true,
-    "sourceFilename": "fixtures/sample.pdf",
-    "verdict": "verified",
-    "warnings": [
-     "CAUTION: this file was sealed by a build predating the omitly#506 sign-path gate — a valid seal here proves integrity since sealing, not that the verdict describes this content"
-    ]
-   }
-  },
-  {
-   "pdf": "docs/test-vectors/positive/seal-at-boundary.pdf",
-   "reply": {
     "allPassed": null,
+    "carriesAuditReport": true,
     "inputSha256": null,
-    "legacyUnboundVerdict": null,
-    "licenseProvenance": null,
     "metadataScrubbed": null,
     "ok": true,
     "omitlyVersion": null,
@@ -1618,11 +1597,30 @@
     "outputSha256": null,
     "pageCount": null,
     "regionCount": null,
-    "sealEraLabel": "classical-era seal (v1)",
-    "sealFingerprint": "fe:81:2c:12:f3:ab:4c:e6:ac:5d:b6:9a:c3:52:f9:06",
-    "sealValid": true,
+    "sealFingerprint": null,
+    "sealValid": null,
     "sourceFilename": null,
-    "verdict": "no_report",
+    "verdict": "seal_older_format",
+    "warnings": null
+   }
+  },
+  {
+   "pdf": "docs/test-vectors/positive/seal-at-boundary.pdf",
+   "reply": {
+    "allPassed": null,
+    "carriesAuditReport": false,
+    "inputSha256": null,
+    "metadataScrubbed": null,
+    "ok": true,
+    "omitlyVersion": null,
+    "outputFilename": null,
+    "outputSha256": null,
+    "pageCount": null,
+    "regionCount": null,
+    "sealFingerprint": null,
+    "sealValid": null,
+    "sourceFilename": null,
+    "verdict": "seal_older_format",
     "warnings": null
    }
   },
@@ -1630,16 +1628,8 @@
    "pdf": "docs/test-vectors/compat/v3.2.0.pdf",
    "reply": {
     "allPassed": null,
-    "auditV2Overall": null,
-    "auditV2Recognized": true,
-    "auditV2SealValid": true,
-    "auditV2ValidationError": "missing required registry check",
-    "blocking": false,
-    "decisionChannel": null,
-    "detectionProfile": null,
+    "carriesAuditReport": true,
     "inputSha256": null,
-    "legacyUnboundVerdict": null,
-    "licenseProvenance": null,
     "metadataScrubbed": null,
     "ok": true,
     "omitlyVersion": null,
@@ -1647,48 +1637,11 @@
     "outputSha256": null,
     "pageCount": null,
     "regionCount": null,
-    "reportSchema": "omitly.audit/v2",
-    "result": {
-     "blocking": false,
-     "canWrite": false,
-     "checked": [],
-     "checkedAt": "",
-     "decisions": [],
-     "information": [],
-     "notChecked": [
-      {
-       "text": "Verify does not re-run the checks. It confirms the file is unchanged since it was sealed and shows what the sealed report records."
-      }
-     ],
-     "omitlyVersion": "",
-     "pagesRead": 0,
-     "pagesTotal": 0,
-     "problems": [],
-     "producer": null,
-     "reasons": [
-      {
-       "text": "The report sealed into this file is not one this version of Omitly can verify, or it does not match the file."
-      }
-     ],
-     "review": [],
-     "sha256": "94fa97b28145b1792b5dd85c9ac66d4f22744e1ff290d2cb1b94908de5b17f3c",
-     "sizeBytes": 13107,
-     "state": "cannot_verify",
-     "summary": "Omitly could not verify the report sealed into this file, so it cannot say whether this file is safe to send."
-    },
-    "schemaSupported": false,
-    "sealEraLabel": "classical-era seal (v1)",
     "sealFingerprint": null,
-    "sealKeyKind": null,
-    "sealRemoved": false,
     "sealValid": null,
-    "sessionRecord": null,
     "sourceFilename": null,
-    "userVerdict": "cannot_verify",
-    "verdict": "unsupported_schema",
-    "warnings": [
-     "unsupported audit report schema \"omitly.audit/v2\"; no report claims were trusted"
-    ]
+    "verdict": "seal_older_format",
+    "warnings": null
    }
   },
   {
@@ -1710,8 +1663,6 @@
      }
     },
     "inputSha256": null,
-    "legacyUnboundVerdict": null,
-    "licenseProvenance": null,
     "metadataScrubbed": null,
     "ok": true,
     "omitlyVersion": null,
@@ -1857,21 +1808,19 @@
    "pdf": "docs/test-vectors/negative/stripped-seal.pdf",
    "reply": {
     "allPassed": null,
+    "carriesAuditReport": true,
     "inputSha256": null,
-    "legacyUnboundVerdict": false,
-    "licenseProvenance": null,
     "metadataScrubbed": null,
     "ok": true,
-    "omitlyVersion": "2.0.0",
+    "omitlyVersion": null,
     "outputFilename": null,
     "outputSha256": null,
     "pageCount": null,
     "regionCount": null,
     "sealFingerprint": null,
-    "sealRemoved": true,
-    "sealValid": false,
+    "sealValid": null,
     "sourceFilename": null,
-    "verdict": "seal_invalid",
+    "verdict": "seal_older_format",
     "warnings": null
    }
   },
@@ -1879,22 +1828,19 @@
    "pdf": "docs/test-vectors/negative/tampered-content.pdf",
    "reply": {
     "allPassed": null,
+    "carriesAuditReport": true,
     "inputSha256": null,
-    "legacyUnboundVerdict": false,
-    "licenseProvenance": null,
     "metadataScrubbed": null,
     "ok": true,
-    "omitlyVersion": "2.0.0",
+    "omitlyVersion": null,
     "outputFilename": null,
     "outputSha256": null,
     "pageCount": null,
     "regionCount": null,
-    "sealEraLabel": "classical-era seal (v1)",
-    "sealFingerprint": "fe:81:2c:12:f3:ab:4c:e6:ac:5d:b6:9a:c3:52:f9:06",
-    "sealRemoved": false,
-    "sealValid": false,
+    "sealFingerprint": null,
+    "sealValid": null,
     "sourceFilename": null,
-    "verdict": "seal_invalid",
+    "verdict": "seal_older_format",
     "warnings": null
    }
   },
@@ -1902,22 +1848,19 @@
    "pdf": "docs/test-vectors/negative/forged-signature.pdf",
    "reply": {
     "allPassed": null,
+    "carriesAuditReport": true,
     "inputSha256": null,
-    "legacyUnboundVerdict": false,
-    "licenseProvenance": null,
     "metadataScrubbed": null,
     "ok": true,
-    "omitlyVersion": "2.0.0",
+    "omitlyVersion": null,
     "outputFilename": null,
     "outputSha256": null,
     "pageCount": null,
     "regionCount": null,
-    "sealEraLabel": "classical-era seal (v1)",
-    "sealFingerprint": "fe:81:2c:12:f3:ab:4c:e6:ac:5d:b6:9a:c3:52:f9:06",
-    "sealRemoved": false,
-    "sealValid": false,
+    "sealFingerprint": null,
+    "sealValid": null,
     "sourceFilename": null,
-    "verdict": "seal_invalid",
+    "verdict": "seal_older_format",
     "warnings": null
    }
   },
@@ -1925,20 +1868,19 @@
    "pdf": "docs/test-vectors/negative/corrupt-audit-json.pdf",
    "reply": {
     "allPassed": null,
+    "carriesAuditReport": true,
     "inputSha256": null,
-    "licenseProvenance": null,
     "metadataScrubbed": null,
     "ok": true,
+    "omitlyVersion": null,
     "outputFilename": null,
     "outputSha256": null,
     "pageCount": null,
-    "parseError": "parse audit report envelope: key must be a string at line 1 column 3",
     "regionCount": null,
-    "sealEraLabel": "classical-era seal (v1)",
-    "sealFingerprint": "fe:81:2c:12:f3:ab:4c:e6:ac:5d:b6:9a:c3:52:f9:06",
-    "sealValid": true,
+    "sealFingerprint": null,
+    "sealValid": null,
     "sourceFilename": null,
-    "verdict": "report_unparseable",
+    "verdict": "seal_older_format",
     "warnings": null
    }
   },
@@ -1947,8 +1889,6 @@
    "reply": {
     "allPassed": null,
     "inputSha256": null,
-    "legacyUnboundVerdict": null,
-    "licenseProvenance": null,
     "metadataScrubbed": null,
     "ok": true,
     "omitlyVersion": null,
@@ -1982,8 +1922,6 @@
      }
     },
     "inputSha256": null,
-    "legacyUnboundVerdict": null,
-    "licenseProvenance": null,
     "metadataScrubbed": null,
     "ok": true,
     "omitlyVersion": null,
@@ -2123,6 +2061,102 @@
     "warnings": [
      "unsupported audit report schema \"omitly.audit/v2\"; no report claims were trusted"
     ]
+   }
+  },
+  {
+   "pdf": "docs/test-vectors/seal-v2/29-report-binding-wrong.pdf",
+   "reply": {
+    "allPassed": null,
+    "inputSha256": null,
+    "metadataScrubbed": null,
+    "ok": true,
+    "omitlyVersion": null,
+    "outputFilename": null,
+    "outputSha256": null,
+    "pageCount": null,
+    "policyEpoch": 2,
+    "regionCount": null,
+    "sealExcludesSignatureValue": false,
+    "sealFingerprint": "31:3b:03:c2:15:ed:b3:f6:93:90:9a:81:c9:4e:67:6e",
+    "sealLegs": [
+     {
+      "alg_id": 1,
+      "result": "valid"
+     },
+     {
+      "alg_id": 2,
+      "result": "valid"
+     }
+    ],
+    "sealReason": null,
+    "sealRemoved": false,
+    "sealValid": false,
+    "sealVerdict": "valid",
+    "sealVersion": "v2",
+    "sealWarnings": [
+     "Seal (v2): the embedded audit report is not the one this seal was made over — no report claim is trusted"
+    ],
+    "sourceFilename": null,
+    "verdict": "seal_invalid",
+    "warnings": null
+   }
+  },
+  {
+   "pdf": "docs/test-vectors/seal-v2/31-report-binding-absent.pdf",
+   "reply": {
+    "allPassed": null,
+    "inputSha256": null,
+    "metadataScrubbed": null,
+    "ok": true,
+    "omitlyVersion": null,
+    "outputFilename": null,
+    "outputSha256": null,
+    "pageCount": null,
+    "policyEpoch": 2,
+    "regionCount": null,
+    "sealExcludesSignatureValue": false,
+    "sealFingerprint": "31:3b:03:c2:15:ed:b3:f6:93:90:9a:81:c9:4e:67:6e",
+    "sealLegs": [
+     {
+      "alg_id": 1,
+      "result": "valid"
+     },
+     {
+      "alg_id": 2,
+      "result": "valid"
+     }
+    ],
+    "sealReason": null,
+    "sealRemoved": false,
+    "sealValid": false,
+    "sealVerdict": "valid",
+    "sealVersion": "v2",
+    "sealWarnings": [
+     "Seal (v2): the embedded audit report is not bound to this seal — no report claim is trusted"
+    ],
+    "sourceFilename": null,
+    "verdict": "seal_invalid",
+    "warnings": null
+   }
+  },
+  {
+   "pdf": "docs/test-vectors/seal-v2/01b-valid-with-bound-report.pdf",
+   "reply": {
+    "allPassed": null,
+    "carriesAuditReport": true,
+    "inputSha256": null,
+    "metadataScrubbed": null,
+    "ok": true,
+    "omitlyVersion": null,
+    "outputFilename": null,
+    "outputSha256": null,
+    "pageCount": null,
+    "regionCount": null,
+    "sealFingerprint": null,
+    "sealValid": null,
+    "sourceFilename": null,
+    "verdict": "seal_older_format",
+    "warnings": null
    }
   }
  ],

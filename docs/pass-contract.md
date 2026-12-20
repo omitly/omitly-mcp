@@ -278,6 +278,13 @@ Tonight's rule:
 
 ### 3.5 `verify_seal` and `verify_document`: seals are integrity only (owner Q1 = A)
 
+> **omitly#1821 part C (seal v1 removed).** The engine no longer checks a v1 seal. A file with a v1 seal, or with an
+> `omitly.audit/v1` report, is answered `verdict: "seal_older_format"` with `sealValid: null` and every claim null, and the
+> user-facing words are "Older seal format this version no longer checks". The verdicts `verified` and `incomplete`, the
+> fields `legacyUnboundVerdict`, `sealEraLabel` and `licenseProvenance`, and the rows S3, S6 and the v1 half of S7 below no
+> longer exist (their numbers stay, so older notes still resolve). The new row is **S9**: `seal_older_format` gives `incomplete`,
+> W20, and `seal.state` is `older_format`. The text of what follows about v1 is history.
+
 **v1 seals are self-attested.**
 - The trailer is made with any key (`seal_pdf`, lib.rs:113-126).
 - `seal_valid` checks only that the signature verifies and that the report's recorded key equals
@@ -322,6 +329,7 @@ verifier (main.rs:1273-1275).
 | S5 | `v2Held` and `auditV2Overall` ∈ {`review_required`, `pass_with_operator_decisions`} | `needs_review`, W15 |
 | S6 | `v1Held`, `verified`, `metadataScrubbed !== true` | `needs_review`, W10 |
 | S7 | `v1Held`, and a `warnings` entry that is neither a product notice nor a verifier-own line; or any `sealWarnings` entry | `needs_review`, W17 |
+| S9 | `verdict === "seal_older_format"` (omitly#1821 part C; first among the rows after S2, nothing in the file is read) | `incomplete`, W20 |
 | S8 | everything else: a v1 pass of any era, a v2 `pass` or `technical_fail`, v2 with no overall, `no_report`, `seal_unsupported_version`, `unsupported_schema`, `report_unparseable` with a held seal | `incomplete`, W8 |
 
 `outcome = worst(row, incomplete)`. It is never `safe_to_send`.
@@ -522,14 +530,15 @@ claims move under an attributed key.
 | `verify_redaction` | Schema (index.ts:676-686) becomes `{ outcome, mode, scanComplete, clean, totalFindings, findings, verdict: checkVerdictOutputSchema (reconciled), sidecar?: { regions: int, regionsFailed: int, hiddenContentFailed: int, metadataScrubbed: boolean, engineWarnings: int, disclosures: int } }`. The old `verdict: "pass" \| "fail"` is removed. |
 | `find_sensitive_regions` | adds `outcome` |
 | redact tools (done) | Top-level `verdict` is removed. `audit` is renamed `engineAudit`, with the same fields (described as "the engine's record of this redaction, not a check of the document"). Adds `outcome`. Queued results are unchanged and carry no `outcome`. |
-| `verify_seal`, `verify_document` | The schema (index.ts:768) becomes `{ outcome, seal: { state: "held"\|"invalid"\|"removed"\|"none"\|"unsupported", version, eraLabel, fingerprint, keyKind }, embeddedReport: {every other field of `toOutputSeal` (index.ts:821), including the old `verdict` as `verifierVerdict`} \| null }` |
+| `verify_seal`, `verify_document` | The schema (index.ts:768) becomes `{ outcome, seal: { state: "held"\|"invalid"\|"removed"\|"none"\|"unsupported"\|"older_format", version, fingerprint, keyKind }, embeddedReport: {every other field of `toOutputSeal` (index.ts:821), including the old `verdict` as `verifierVerdict`} \| null }` |
 | `get_proposal_status` | `verdict` becomes `recordedByDesktop` |
 
 `seal.state` is the first match of:
 - `removed` when S1 applies;
 - `invalid` when S2 applies;
 - `unsupported` when the verdict is `seal_unsupported_version`;
-- `held` when `v1Held || v2Held`;
+- `older_format` when the verdict is `seal_older_format` (omitly#1821 part C; `eraLabel` is gone);
+- `held` when `v2Held` (`v1Held` is gone);
 - `none` otherwise.
 
 **Fingerprint.** `seal.fingerprint` is `sealFingerprint`, which is null on every v2 golden. When it
@@ -1059,8 +1068,10 @@ text (fixture E) was `safe_to_send` on 5.6.9: the benign raster line never cappe
    or `incomplete`.
 6. **Native fallback.** An npx server beside an older desktop engine caps every page that paints an image at `needs_review` with W19 asking
    for an update. Expected noise.
-7. **Two verdicts until omitly#2088.** The desktop Check screen, the CLI `check` and the web checker still say Safe to Send on E.
-   `find_sensitive_regions` is unchanged (never a pass). `mcpb/server/index.js` and the mirror overlay are unchanged: the bundle's
+7. **One verdict on every surface (omitly#2088).** Until omitly#2088 the desktop Check screen, the CLI `check` and the web checker said Safe
+   to Send on E. They now say a non-blocking Needs Review on the same pages, with the engine's own Review line and banner
+   (`crates/omitly-seal/src/check.rs`, `add_large_image_review`); the sealed report and `overall` are unchanged. This server's `outcome`
+   is unchanged, and so is the rule above. `find_sensitive_regions` is unchanged (never a pass). `mcpb/server/index.js` and the mirror overlay are unchanged: the bundle's
    `structuredCheck` reads the key from the reply it is already given.
 8. **Known misses, tested as misses.** L (one identifier in a 120 x 40 pt image), O (a whole scan drawn small: omitly#2089) and R (two strips
    under the thresholds) stay `safe_to_send`.

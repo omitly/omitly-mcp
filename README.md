@@ -126,7 +126,7 @@ shipped `skill/SKILL.md`.
 | `redact_by_entity` | One-shot: find + filter by kind (`email`/`ssn`/`phone`/`card`/`tfn`/`abn`/`acn`/`medicare`/`crn`/`ihi`/`bsb`/`nino`/`nhs`/`utr`/`sortcode`/`account`) and/or `regions` + redact + verify. The "just scrub the obvious PII" shortcut. |
 | `redact_pdf` | Removes the underlying data from given regions of a PDF, checks the file for copies of the removed text that editing software leaves behind, writes the redacted file, and returns the audit log. With the desktop app running and accept-in-app on it queues instead, and then needs the `analysisId` of the scan the regions came from. A region's `reason` is your own audit label (for example `PII: SSN`); `AI_PROPOSAL`, `MANUAL` and `OCR_CORRECTED` (before any `\|` or `=>`, in any case) are reserved for what a person decided in the Omitly desktop app, and a request that uses one is refused whole, with nothing written (omitly#1890). |
 | `verify_redaction` | Re-scans an already-redacted PDF and returns the verification verdict — the redaction-completeness check. |
-| `verify_seal` | Cryptographically checks a PDF's embedded Omitly audit report and whole-file tamper-evidence seal (seal v1: Ed25519; seal v2, from Omitly 4.0: ML-DSA-87 with ECDSA P-384) — the tamper-evidence check, distinct from `verify_redaction`. **Integrity, not identity:** the signing key rides inside the file (per-install from the desktop app, or one-time for a single output from the engine), so a valid seal means "unchanged since sealed by the holder of this key", never "produced by Omitly" — compare `sealFingerprint` out-of-band for origin. Requires a native engine; no wasm fallback exists. |
+| `verify_seal` | Cryptographically checks a PDF's embedded Omitly audit report and whole-file tamper-evidence seal (seal v2: ML-DSA-87 with ECDSA P-384; a file in the older seal v1 format is answered as `seal_older_format`, not checked) — the tamper-evidence check, distinct from `verify_redaction`. **Integrity, not identity:** the signing key rides inside the file (per-install from the desktop app, or one-time for a single output from the engine), so a valid seal means "unchanged since sealed by the holder of this key", never "produced by Omitly" — compare `sealFingerprint` out-of-band for origin. Requires a native engine; no wasm fallback exists. |
 | `verify_document` | Recipient trust-verification (omitly#113): the same seal/report check as `verify_seal` — not a survivor re-scan — aimed at someone who *received* a PDF from someone else and wants to confirm the file is unchanged since it was sealed (integrity, not identity — see `verify_seal`), without paying or licensing anything. Free, no licence. Currently requires a native engine like `verify_seal` (no wasm seal-verification path yet). |
 | `create_pdf` | Generates a clean PDF from Markdown/HTML on-device, rendered through a real browser engine so it looks printed — instead of writing a throwaway reportlab/LaTeX script. |
 | `check_license` | Reports the current licence or trial state — tier, trial days left, the vendor-signed licensee name, which resolution step supplied the licence, and whether it is bound to this machine. Free, takes no arguments, reads no document, and is re-resolved on every call so buy → save licence → call again works without a restart. **Never returns the device fingerprint or the licence file's contents** — device binding is a yes/no. Requires a native engine: the wasm free tier has no licence concept. |
@@ -295,22 +295,27 @@ a JSON response from stdout. Any failure returns `{ "ok": false, "error": "..." 
 ```
 
 ```jsonc
-// stdin — checks the embedded audit report + whole-file seal (v1 or v2), not
+// stdin — checks the embedded audit report + whole-file seal (v2), not
 // redaction completeness (that's "verify" above)
 { "command": "verify_seal", "pdfPath": "..." }
 // stdout — verdict is one of: no_report | seal_invalid |
-// seal_unsupported_version | incomplete | verified. seal_unsupported_version
+// seal_unsupported_version | seal_older_format | report_unparseable |
+// unsupported_schema. seal_unsupported_version
 // means this verifier is too old to check the seal at all — sealValid is
 // `null` (checked nothing), never true or false; carriesAuditReport flags
 // whether the file also carries an Omitly audit report (escalation signal).
+// seal_older_format (omitly#1821) is a file in the older seal v1 format, or with a
+// report in the older schema: sealValid is `null`, every claim is `null`, and it
+// is never valid, never "no seal" and never clean. Its words are "Older seal
+// format this version no longer checks"; match on the verdict, not the words.
 // sealRemoved (omitly#1591) is true when the file carries a sealed report but
 // no seal at all (typically re-saved in another app) — a reason beside
 // seal_invalid or a v2 cannot_verify, never a verdict of its own.
-{ "ok": true, "verdict": "verified", "sealValid": true, "sealFingerprint": "...",
-  "allPassed": true, "metadataScrubbed": true, "regionCount": 2, "pageCount": 4,
-  "warnings": [], "licenseProvenance": null,
-  "inputSha256": "...", "outputSha256": "...",
-  "sourceFilename": "...", "outputFilename": "..." }
+{ "ok": true, "verdict": "seal_older_format", "carriesAuditReport": true,
+  "sealValid": null, "sealFingerprint": null, "allPassed": null,
+  "metadataScrubbed": null, "regionCount": null, "pageCount": null,
+  "warnings": null, "inputSha256": null, "outputSha256": null,
+  "sourceFilename": null, "outputFilename": null }
 ```
 
 ```jsonc

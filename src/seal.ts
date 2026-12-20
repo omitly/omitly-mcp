@@ -11,39 +11,33 @@ export const SEAL_VERDICTS = [
   "no_report",
   "seal_invalid",
   "seal_unsupported_version",
+  // omitly#1821 part C: the older seal format (v1) or an older-schema report. The one stable machine value for it.
+  "seal_older_format",
   "report_unparseable",
   "unsupported_schema",
-  "incomplete",
-  "verified",
 ] as const;
 
 export type SealVerdict = (typeof SEAL_VERDICTS)[number];
 
-/** omitly#1588 (SEAL-SPEC-v2 §11.1): the label a v1 seal's verdict carries.
- * Identical to `omitly_seal::V1_SEAL_ERA_LABEL` in the engine. The wire value
- * is accepted only when it equals this exact text, so an engine response can
- * never smuggle other text into this field. */
-export const SEAL_ERA_V1_LABEL = "classical-era seal (v1)";
+/** omitly#1821 part C: the words for a file in the OLDER seal format, the owner's text, identical to
+ * the engine's `OLDER_FORMAT_TEXT`. Display only: the machine value is `verdict === "seal_older_format"`
+ * (`seal.state === "older_format"` in the structured result), and nothing is ever inferred from this text. */
+export const OLDER_SEAL_FORMAT_TEXT = "Older seal format this version no longer checks";
 
 export interface NormalizedSealResult {
   ok: true;
   verdict: SealVerdict;
-  /** `null` ONLY for `seal_unsupported_version` — this verifier checked
+  /** `null` ONLY for `seal_unsupported_version` and `seal_older_format` — this verifier checked
    * nothing, so neither `true` (false trust) nor `false` (reads as
    * "tampered") is honest. Every other state keeps the default-to-false
    * discipline: never `true` for an unrecognized verdict. */
   sealValid: boolean | null;
   sealVersion: string | null;
-  /** Only meaningful (and only surfaced) alongside `seal_unsupported_version`
-   * — whether the file also carries an Omitly audit report, the escalation
-   * signal for "altered and relabelled" vs. "genuinely just a newer seal". */
+  /** Only meaningful (and only surfaced) alongside `seal_unsupported_version` (the escalation
+   * signal for "altered and relabelled" vs. "genuinely just a newer seal") and `seal_older_format`
+   * (the file also contains an Omitly report, which is NOT read). */
   carriesAuditReport: boolean | null;
   sealFingerprint: string | null;
-  /** errata C1: the verifier's own legacy CAUTION is at warnings[0] exactly when this is true (omitly-seal lib.rs:1087). */
-  legacyUnboundVerdict: boolean | null;
-  /** omitly#1588: "classical-era seal (v1)" when the file's seal is v1,
-   * whatever its verdict; null for a v2 seal, no seal, or an older engine. */
-  sealEraLabel: string | null;
   allPassed: boolean | null;
   metadataScrubbed: boolean | null;
   /** omitly#228: the sealed report's decision-channel claim — who decided the
@@ -54,13 +48,6 @@ export interface NormalizedSealResult {
   regionCount: number | null;
   pageCount: number | null;
   warnings: string[] | null;
-  licenseProvenance: {
-    valid: boolean;
-    licenseId: string;
-    licensedTo: string;
-    product: string;
-    reason: string | null;
-  } | null;
   inputSha256: string | null;
   outputSha256: string | null;
   sourceFilename: string | null;
@@ -129,14 +116,15 @@ export type DecisionChannel = (typeof DECISION_CHANNELS)[number];
 
 /** omitly#1496: the decision channel a `verify_seal` response may surface.
  * For a v2 report: only when every v2 gate passed (`auditV2Overall`
- * non-null), only a known redaction channel (never `none`). For v1: the
- * engine's own seal-gated string, unchanged (omitly#228). */
+ * non-null), only a known redaction channel (never `none`). For anything
+ * else, none: the v1 seal-gated string (omitly#228) went with the older
+ * seal format (omitly#1821 part C). */
 export function sealDecisionChannel(
   res: Record<string, unknown>,
   v2: ReturnType<typeof v2Verdict>,
 ): string | null {
   const raw = typeof res.decisionChannel === "string" ? res.decisionChannel : null;
-  if (res.auditV2Recognized !== true) return raw;
+  if (res.auditV2Recognized !== true) return null;
   const known = DECISION_CHANNELS.includes(raw as DecisionChannel) && raw !== "none";
   return known && v2.auditV2Overall !== null ? raw : null;
 }
@@ -204,19 +192,42 @@ export function normalizeSealResult(res: Record<string, unknown>): NormalizedSea
   const verdictRecognized = SEAL_VERDICTS.includes(res.verdict as SealVerdict);
   const verdict: SealVerdict = verdictRecognized ? (res.verdict as SealVerdict) : "seal_invalid";
 
-  const provenance = res.licenseProvenance as unknown;
-  const licenseProvenance =
-    provenance && typeof provenance === "object"
-      ? {
-          valid: bool((provenance as Record<string, unknown>).valid) ?? false,
-          licenseId: str((provenance as Record<string, unknown>).licenseId) ?? "",
-          licensedTo: str((provenance as Record<string, unknown>).licensedTo) ?? "",
-          product: str((provenance as Record<string, unknown>).product) ?? "",
-          reason: str((provenance as Record<string, unknown>).reason),
-        }
-      : null;
-
   const v2 = v2Verdict(res);
+  // omitly#1821 part C: for the older format nothing the file says is read, so no claim, hash, name or fingerprint reaches the
+  // result, whatever the reply holds (the strict parser refuses such a reply; this is the second line).
+  // The same for a verdict this server does not know (an older engine can still send `verified`
+  // or `incomplete`): it collapses to `seal_invalid` and NOTHING else the reply says is a claim
+  // (omitly#1821 part C review).
+  if (verdict === "seal_older_format" || !verdictRecognized) {
+    return {
+      ok: true,
+      verdict,
+      sealValid: verdict === "seal_older_format" ? null : false,
+      sealVersion: null,
+      carriesAuditReport: verdict === "seal_older_format" ? bool(res.carriesAuditReport) : null,
+      sealFingerprint: null,
+      allPassed: null,
+      metadataScrubbed: null,
+      decisionChannel: null,
+      regionCount: null,
+      pageCount: null,
+      warnings: null,
+      inputSha256: null,
+      outputSha256: null,
+      sourceFilename: null,
+      outputFilename: null,
+      auditV2Recognized: false,
+      auditV2SealValid: null,
+      sealVerdict: null,
+      sealWarnings: null,
+      auditV2ValidationError: null,
+      auditV2Overall: null,
+      userVerdict: null,
+      blocking: null,
+      sealRemoved: false,
+      sealKeyKind: null,
+    };
+  }
   return {
     ok: true,
     verdict,
@@ -229,15 +240,12 @@ export function normalizeSealResult(res: Record<string, unknown>): NormalizedSea
     sealVersion: verdict === "seal_unsupported_version" ? str(res.sealVersion) : null,
     carriesAuditReport: verdict === "seal_unsupported_version" ? bool(res.carriesAuditReport) : null,
     sealFingerprint: str(res.sealFingerprint),
-    legacyUnboundVerdict: bool(res.legacyUnboundVerdict),
-    sealEraLabel: res.sealEraLabel === SEAL_ERA_V1_LABEL ? SEAL_ERA_V1_LABEL : null,
     allPassed: bool(res.allPassed),
     metadataScrubbed: bool(res.metadataScrubbed),
     decisionChannel: sealDecisionChannel(res, v2Verdict(res)),
     regionCount: num(res.regionCount),
     pageCount: num(res.pageCount),
     warnings: strArray(res.warnings),
-    licenseProvenance,
     inputSha256: str(res.inputSha256),
     outputSha256: str(res.outputSha256),
     sourceFilename: str(res.sourceFilename),
@@ -263,12 +271,6 @@ export function normalizeSealResult(res: Record<string, unknown>): NormalizedSea
   };
 }
 
-/** omitly#1588: the era line printed under a summary, or "" when the seal is
- * not v1. Same wording on every surface. */
-export function sealEraLine(res: { sealEraLabel: string | null }): string {
-  return res.sealEraLabel === null ? "" : `\nSeal format: ${res.sealEraLabel}`;
-}
-
 /** omitly#1792: the key line printed under a summary, or "" unless the
  * verified seal key is a one-time key. Same wording on every surface. */
 export function sealKeyLine(res: { sealKeyKind: SealKeyKind | null }): string {
@@ -285,10 +287,10 @@ export const SEAL_REMOVED_SUMMARY =
 
 /** Verdicts that should surface as an MCP `isError: true` tool result — a
  * caller reading only `content[].text` (not the JSON) must still see failure
- * as failure. `seal_unsupported_version` is deliberately excluded: it is
+ * as failure. `seal_unsupported_version` and `seal_older_format` are deliberately excluded: they are
  * indeterminate, not a failure, and must render as neither pass nor fail. */
 export function isSealErrorVerdict(verdict: SealVerdict): boolean {
-  return verdict === "seal_invalid" || verdict === "no_report" || verdict === "incomplete";
+  return verdict === "seal_invalid" || verdict === "no_report";
 }
 
 /** omitly#1104: the error flag for a whole normalized result. A v2 report is
@@ -326,9 +328,8 @@ export const PRODUCT_NOTICES: readonly string[] = [
 ];
 export const isProductNotice = (w: string): boolean => PRODUCT_NOTICES.includes(w);
 
-/** The verifier's own first line for a valid seal over a pre-omitly#506 report (crates/omitly-seal/src/lib.rs:1088-1093). */
-export const LEGACY_CAUTION_PREFIX = "CAUTION: this file was sealed by a build predating";
-/** Lines the verifier itself adds to `warnings` (not report warnings): lib.rs:1088-1093 (CAUTION), :670-671 and the
- *  source-comparison line of the invalid branch (UNVERIFIED), :895-897 (an unsupported schema). */
-export const VERIFIER_OWN_PREFIXES: readonly string[] = [LEGACY_CAUTION_PREFIX, "UNVERIFIED: ", "unsupported audit report schema "];
+/** Lines the verifier itself adds to `warnings` (not report warnings): the `UNVERIFIED` line of the invalid branch and the
+ *  unsupported-schema line (crates/omitly-seal/src/lib.rs). Since omitly#1821 part C the verifier no longer adds the
+ *  pre-omitly#506 CAUTION line (it belonged to the older seal format). */
+export const VERIFIER_OWN_PREFIXES: readonly string[] = ["UNVERIFIED: ", "unsupported audit report schema "];
 export const isVerifierOwnLine = (w: string): boolean => VERIFIER_OWN_PREFIXES.some((p) => w.startsWith(p));

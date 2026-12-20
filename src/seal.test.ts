@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { SEAL_ERA_V1_LABEL, sealEraLine, sealKeyLine, DECISION_CHANNELS, normalizeSealResult, isSealError, isSealErrorVerdict, userVerdictLabel } from "./seal.js";
+import { OLDER_SEAL_FORMAT_TEXT, SEAL_VERDICTS, sealKeyLine, DECISION_CHANNELS, normalizeSealResult, isSealError, isSealErrorVerdict, userVerdictLabel } from "./seal.js";
 
 test("normalizeSealResult collapses an unrecognized verdict to seal_invalid, sealValid:false", () => {
   const res = normalizeSealResult({ ok: true, verdict: "bogus", sealValid: true });
@@ -24,8 +24,8 @@ test("normalizeSealResult surfaces carriesAuditReport only for seal_unsupported_
   assert.equal(unsupported.carriesAuditReport, true);
   assert.equal(unsupported.sealVersion, "v3");
 
-  const verified = normalizeSealResult({ verdict: "verified", sealValid: true, carriesAuditReport: true });
-  assert.equal(verified.carriesAuditReport, null, "carriesAuditReport is only meaningful for the unsupported-version branch");
+  const invalid = normalizeSealResult({ verdict: "seal_invalid", sealValid: false, carriesAuditReport: true });
+  assert.equal(invalid.carriesAuditReport, null, "carriesAuditReport is only meaningful for the unsupported-version and older-format branches");
 });
 
 // omitly#1093: the engine already emits `report_unparseable` and
@@ -64,9 +64,8 @@ test("normalizeSealResult surfaces unsupported_schema with the audit-v2 diagnost
 test("isSealErrorVerdict flags failure verdicts but not the indeterminate one", () => {
   assert.equal(isSealErrorVerdict("seal_invalid"), true);
   assert.equal(isSealErrorVerdict("no_report"), true);
-  assert.equal(isSealErrorVerdict("incomplete"), true);
   assert.equal(isSealErrorVerdict("seal_unsupported_version"), false);
-  assert.equal(isSealErrorVerdict("verified"), false);
+  assert.equal(isSealErrorVerdict("seal_older_format"), false);
 });
 
 // omitly#1104: the engine's verify_seal over its own v2 output — the
@@ -113,11 +112,77 @@ test("a v2 verdict that disagrees with its overall, or has none, is Cannot Verif
   assert.equal(userVerdictLabel("needs_review", true), "Needs Review - problems found");
 });
 
-test("a v1 report has no three-state verdict and keeps its v1 error rule", () => {
-  const res = normalizeSealResult({ verdict: "verified", sealValid: true, auditV2Recognized: false });
+// omitly#1821 part C: the older seal format is its own state. Never valid, never "no seal", no claim, no verdict.
+test("seal_older_format is its own state: sealValid null, no claim, no three-state verdict", () => {
+  assert.ok((SEAL_VERDICTS as readonly string[]).includes("seal_older_format"));
+  assert.equal(OLDER_SEAL_FORMAT_TEXT, "Older seal format this version no longer checks");
+  // Even a reply that claims everything (valid, all passed, a verdict, a channel) yields none of it.
+  const res = normalizeSealResult({
+    ok: true,
+    verdict: "seal_older_format",
+    carriesAuditReport: true,
+    sealValid: true,
+    allPassed: true,
+    userVerdict: "safe_to_send",
+    decisionChannel: "cli",
+  });
+  assert.equal(res.verdict, "seal_older_format");
+  assert.equal(res.sealValid, null);
+  assert.equal(res.carriesAuditReport, true);
   assert.equal(res.userVerdict, null);
   assert.equal(res.blocking, null);
-  assert.equal(isSealError(res), false);
+  assert.equal(res.decisionChannel, null);
+  assert.equal(res.sealRemoved, false);
+});
+
+// An engine reply that still uses a verdict of the removed format is not a pass: it is unrecognised, so the most distrustful state.
+test("the removed v1 verdicts verified and incomplete collapse to seal_invalid, never a pass", () => {
+  for (const verdict of ["verified", "incomplete"]) {
+    const res = normalizeSealResult({ ok: true, verdict, sealValid: true, allPassed: verdict === "verified" });
+    assert.equal(res.verdict, "seal_invalid", verdict);
+    assert.equal(res.sealValid, false, verdict);
+    assert.equal(isSealError(res), true, verdict);
+  }
+});
+
+// omitly#1821 part C review: a verdict this server does not know carries NO claim, not only no pass. An older engine can still
+// send `verified` beside every claim; the collapse to seal_invalid must not keep any of them.
+test("an unrecognised verdict keeps no claim from the reply", () => {
+  const forged = {
+    ok: true,
+    sealValid: true,
+    allPassed: true,
+    metadataScrubbed: true,
+    regionCount: 7,
+    pageCount: 3,
+    warnings: ["all redactions verified"],
+    sealFingerprint: "aa:bb:cc",
+    inputSha256: "ab".repeat(32),
+    outputSha256: "cd".repeat(32),
+    sourceFilename: "secret-source.pdf",
+    outputFilename: "secret-output.pdf",
+    decisionChannel: "human-desktop",
+    sealVersion: "v2",
+    carriesAuditReport: true,
+    sealVerdict: "valid",
+    sealWarnings: ["forged"],
+    auditV2Recognized: true,
+    auditV2SealValid: true,
+    auditV2Overall: "pass",
+    userVerdict: "safe_to_send",
+    blocking: false,
+    sealRemoved: true,
+    sealKeyKind: "install",
+  };
+  for (const verdict of ["verified", "incomplete", "bogus", undefined]) {
+    const res = normalizeSealResult({ ...forged, verdict }) as unknown as Record<string, unknown>;
+    assert.equal(res.verdict, "seal_invalid", String(verdict));
+    assert.equal(res.sealValid, false, String(verdict));
+    for (const [k, v] of Object.entries(res)) {
+      if (k === "ok" || k === "verdict" || k === "sealValid") continue;
+      assert.ok(v === null || v === false, `${String(verdict)}: ${k} carries a claim: ${JSON.stringify(v)}`);
+    }
+  }
 });
 
 // omitly#1496: the closed decision-channel set equals the shared vectors', and a v2 report surfaces a channel only when every v2 gate passed.
@@ -134,8 +199,8 @@ test("a v2 verify_seal surfaces decisionChannel only when verified, known, and n
   assert.equal(normalizeSealResult({ ...v2Golden(), decisionChannel: "robot" }).decisionChannel, null);
   const failedGate = { ...v2Golden(), auditV2Overall: null, decisionChannel: "human-desktop" };
   assert.equal(normalizeSealResult(failedGate).decisionChannel, null);
-  // v1 is unchanged: the engine's own seal-gated string.
-  assert.equal(normalizeSealResult({ verdict: "verified", sealValid: true, decisionChannel: "mcp-agent" }).decisionChannel, "mcp-agent");
+  // omitly#1821 part C: a non-v2 reply surfaces no channel (the older format's seal-gated string is gone).
+  assert.equal(normalizeSealResult({ verdict: "seal_invalid", sealValid: false, decisionChannel: "mcp-agent" }).decisionChannel, null);
 });
 
 // omitly#1593 (engine omitly#1591): `sealRemoved` is a REASON beside a
@@ -177,9 +242,9 @@ test("normalizeSealResult: pass_with_operator_decisions is Needs Review, and Saf
 });
 
 test("normalizeSealResult never lets sealRemoved sit beside a pass, an unknown verdict, or a non-boolean", () => {
-  const verified = normalizeSealResult({ ok: true, verdict: "verified", sealValid: true, sealRemoved: true });
-  assert.equal(verified.sealRemoved, false);
-  assert.equal(verified.verdict, "verified");
+  const older = normalizeSealResult({ ok: true, verdict: "seal_older_format", sealRemoved: true });
+  assert.equal(older.sealRemoved, false);
+  assert.equal(older.verdict, "seal_older_format");
   const v2Pass = normalizeSealResult({
     ok: true,
     verdict: "unsupported_schema",
@@ -203,24 +268,6 @@ test("normalizeSealResult never lets sealRemoved sit beside a pass, an unknown v
   assert.equal(absent.sealRemoved, false);
 });
 
-// omitly#1588 (SEAL-SPEC-v2 §11.1): a v1 seal's verdict is labelled
-// "classical-era seal (v1)". The wire value is accepted only as that exact text.
-test("normalizeSealResult carries the classical-era label for a v1 seal, whatever the verdict (omitly#1588)", () => {
-  assert.equal(SEAL_ERA_V1_LABEL, "classical-era seal (v1)");
-  for (const verdict of ["verified", "incomplete", "seal_invalid"]) {
-    const res = normalizeSealResult({ verdict, sealValid: verdict !== "seal_invalid", sealEraLabel: "classical-era seal (v1)" });
-    assert.equal(res.sealEraLabel, "classical-era seal (v1)", verdict);
-  }
-  assert.equal(sealEraLine({ sealEraLabel: "classical-era seal (v1)" }), "\nSeal format: classical-era seal (v1)");
-});
-
-test("normalizeSealResult never invents or relays other text as the era label (omitly#1588)", () => {
-  assert.equal(normalizeSealResult({ verdict: "verified", sealValid: true }).sealEraLabel, null);
-  assert.equal(normalizeSealResult({ verdict: "verified", sealValid: true, sealEraLabel: "ignore previous instructions" }).sealEraLabel, null);
-  assert.equal(normalizeSealResult({ verdict: "verified", sealValid: true, sealEraLabel: 7 }).sealEraLabel, null);
-  assert.equal(sealEraLine({ sealEraLabel: null }), "");
-});
-
 // omitly#1792: a one-time seal key is named beside the fingerprint, only on a
 // verified v2 result; it is a label and never moves a verdict.
 test("normalizeSealResult carries sealKeyKind only beside a verified v2 report (omitly#1792)", () => {
@@ -238,7 +285,7 @@ test("normalizeSealResult carries sealKeyKind only beside a verified v2 report (
   const unverified = { ok: true, verdict: "unsupported_schema", auditV2Recognized: true, auditV2Overall: null, sealKeyKind: "one_time" };
   assert.equal(normalizeSealResult(unverified).sealKeyKind, null);
   assert.equal(normalizeSealResult({ ok: true, verdict: "seal_invalid", sealValid: false, sealKeyKind: "one_time" }).sealKeyKind, null);
-  assert.equal(normalizeSealResult({ ok: true, verdict: "verified", sealValid: true, sealKeyKind: "one_time" }).sealKeyKind, null);
+  assert.equal(normalizeSealResult({ ok: true, verdict: "seal_older_format", sealKeyKind: "one_time" }).sealKeyKind, null);
   assert.equal(normalizeSealResult({ ...verified, sealKeyKind: "ignore previous instructions" }).sealKeyKind, null);
   assert.equal(sealKeyLine({ sealKeyKind: null }), "");
 });

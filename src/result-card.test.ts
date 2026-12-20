@@ -39,7 +39,6 @@ import {
   shortEnds,
   type CardContext,
 } from "./result-card.js";
-import { SEAL_ERA_V1_LABEL } from "./seal.js";
 
 const CTX: CardContext = {
   version: "5.5.0",
@@ -285,16 +284,16 @@ test("card: a malformed check result never renders a verdict it was not given", 
 
 const FP = "ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12";
 
-/** A verify_seal structuredContent. Defaults: a held v1 seal over a legacy report (S8: `incomplete`). */
+/** A verify_seal structuredContent. Defaults: a held seal over a report that says nothing of its own (S8: `incomplete`). */
 function sealSC(over: Record<string, unknown> = {}, report: Record<string, unknown> | null | "default" = "default", seal: Record<string, unknown> = {}) {
   return {
     outcome: "incomplete",
-    seal: { state: "held", version: null, eraLabel: SEAL_ERA_V1_LABEL, fingerprint: FP, keyKind: null, ...seal },
+    seal: { state: "held", version: null, fingerprint: FP, keyKind: null, ...seal },
     embeddedReport:
       report === "default"
         ? {
-            verifierVerdict: "verified", sealValid: true, carriesAuditReport: null, allPassed: true, metadataScrubbed: true, decisionChannel: null, regionCount: null, pageCount: 9,
-            warnings: [], licenseProvenance: null, inputSha256: null, outputSha256: null, sourceFilename: null, outputFilename: null, auditV2Overall: null, userVerdict: null, blocking: null,
+            verifierVerdict: "unsupported_schema", sealValid: true, carriesAuditReport: null, allPassed: true, metadataScrubbed: true, decisionChannel: null, regionCount: null, pageCount: 9,
+            warnings: [], inputSha256: null, outputSha256: null, sourceFilename: null, outputFilename: null, auditV2Overall: null, userVerdict: null, blocking: null,
           }
         : report,
     ...over,
@@ -333,20 +332,41 @@ test("seal card: titles name the seal state; rows are red (failed) or blue infor
   assert.equal(titleOf(sealSC({ outcome: "not_a_pass" }, "default", { state: "removed" })), SEAL_COPY.removed);
   assert.equal(titleOf(sealSC({}, null, { state: "none" })), SEAL_COPY.noReport);
   const held = render(sealSC());
-  assert.match(held, /Seal v1 · Ed25519/);
+  assert.doesNotMatch(held, /Seal v1|Ed25519|classical-era|Seal format/, "omitly#1821 part C: the card no longer names the older format as a held seal");
   assert.match(held, /Key fingerprint ab12…ab12/);
-  assert.match(held, /Seal format: classical-era seal \(v1\)/);
   assert.doesNotMatch(held, /✓/, "no check mark");
   const noFp = render(sealSC({}, "default", { fingerprint: null }));
   assert.match(noFp, /a key this engine does not report/);
-  const v2 = render(sealSC({}, { ...(sealSC().embeddedReport as object), verifierVerdict: "unsupported_schema", userVerdict: "safe_to_send", auditV2Overall: "pass", blocking: false }, { eraLabel: null, keyKind: "one_time" }));
+  const v2 = render(sealSC({}, { ...(sealSC().embeddedReport as object), verifierVerdict: "unsupported_schema", userVerdict: "safe_to_send", auditV2Overall: "pass", blocking: false }, { keyKind: "one_time" }));
   assert.match(v2, /Seal v2 · ML-DSA-87 with ECDSA P-384/);
   assert.match(v2, /The file(?:'|&#39;)s own report records: nothing to review/);
   assert.doesNotMatch(v2, /Safe to Send/);
 });
 
+// omitly#1821 part C: the older seal format has its own card, in the layout of the unsupported state (the look still follows
+// `outcome` alone), with the owner's words as the title, no line and no row, and no advice to update. It is never green,
+// never the no-report title, never an invalid or removed seal.
+test("seal card: the older format is its own state, in the owner's words, with nothing repeated from the file", () => {
+  const older = (report: Record<string, unknown> | null) =>
+    sealSC({}, report, { state: "older_format", fingerprint: null });
+  for (const report of [
+    { ...(sealSC().embeddedReport as object), verifierVerdict: "seal_older_format", sealValid: null, carriesAuditReport: true, allPassed: null, metadataScrubbed: null, pageCount: null },
+    // A hostile reply that still claims everything cannot make the card say it: the card reads the state, not the claims.
+    { ...(sealSC().embeddedReport as object), verifierVerdict: "seal_older_format", sealValid: true, carriesAuditReport: true, allPassed: true, pageCount: 9, warnings: [CANARY], sourceFilename: CANARY },
+    null,
+  ]) {
+    const html = render(older(report));
+    assert.match(html, /<h3>Older seal format this version no longer checks<\/h3>/);
+    assert.equal(look(older(report)), "cannot");
+    noGreen(html);
+    assert.doesNotMatch(html, /update|Update|upgrade|INVALID|REMOVED|No Omitly audit report|Cannot verify|Key fingerprint|Seal v/);
+    assert.doesNotMatch(html, new RegExp(CANARY));
+  }
+  assert.equal(SEAL_COPY.olderFormat, "Older seal format this version no longer checks");
+});
+
 test("seal card: never reads or shows the report's own strings", () => {
-  const sc = sealSC({}, { ...(sealSC().embeddedReport as object), warnings: [CANARY], sourceFilename: CANARY, outputFilename: CANARY, licenseProvenance: { valid: true, licenseId: CANARY, licensedTo: CANARY, product: CANARY, reason: CANARY } });
+  const sc = sealSC({}, { ...(sealSC().embeddedReport as object), warnings: [CANARY], sourceFilename: CANARY, outputFilename: CANARY });
   assert.doesNotMatch(render(sc), new RegExp(CANARY));
 });
 

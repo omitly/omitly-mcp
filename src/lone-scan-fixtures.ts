@@ -151,8 +151,6 @@ export const LONE_SCAN_VERIFY_SEAL: Record<string, unknown> = {
     }
   },
   "inputSha256": null,
-  "legacyUnboundVerdict": null,
-  "licenseProvenance": null,
   "metadataScrubbed": null,
   "ok": true,
   "omitlyVersion": null,

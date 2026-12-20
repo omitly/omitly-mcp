@@ -244,7 +244,10 @@ test("verify_redaction (sidecar): a verify reply that is not a consistent pass i
 
 // ---- seal replies: verify_seal, verify_document -----------------------------------------------------
 
-const SEAL_OK = { ok: true, verdict: "verified", sealValid: true, allPassed: true, metadataScrubbed: true, warnings: [], legacyUnboundVerdict: false, sealFingerprint: "ab12cd34ef56", pageCount: 2 };
+// omitly#1821 part C: the engine's one reply for the older seal format, and the verdict words of the removed format ("verified"/"incomplete"),
+// which no reply may use any more: the strict parser refuses them, so none can read as a pass.
+const SEAL_OK = { ok: true, verdict: "seal_older_format", carriesAuditReport: true, sealValid: null, sealFingerprint: null, allPassed: null, metadataScrubbed: null, regionCount: null, pageCount: null, warnings: null };
+const REMOVED_V1 = { ok: true, verdict: "verified", sealValid: true, allPassed: true, metadataScrubbed: true, warnings: [], sealFingerprint: "ab12cd34ef56", pageCount: 2 };
 /** The Verify screen's nested `result` of a v2 seal reply (`audit_v2_view`, main.rs `unsupported_schema` reply): a whole CheckResult of the state. */
 const v2res = (state: string, blocking = false) => ({
   state, blocking, summary: "Fixed summary.", pagesTotal: 2, pagesRead: 2, checked: [{ text: "Metadata" }], notChecked: [],
@@ -254,14 +257,24 @@ const v2res = (state: string, blocking = false) => ({
 const V2_PASS = { result: v2res("safe_to_send"), auditV2Recognized: true, auditV2Overall: "pass", userVerdict: "safe_to_send", blocking: false, auditV2SealValid: true, sealKeyKind: "install" };
 const SEAL_DEFECTS: [string, Record<string, unknown>][] = [
   ["bare {ok, verdict: verified}", { ok: true, verdict: "verified" }],
-  ["verified with sealValid false", { ...SEAL_OK, sealValid: false }],
-  ["verified with sealValid missing", (({ sealValid: _s, ...x }) => x)(SEAL_OK)],
-  ["verified with allPassed missing", (({ allPassed: _a, ...x }) => x)(SEAL_OK)],
-  ["verified with allPassed false", { ...SEAL_OK, allPassed: false }],
+  ["verified with sealValid false", { ...REMOVED_V1, sealValid: false }],
+  ["verified with sealValid missing", (({ sealValid: _s, ...x }) => x)(REMOVED_V1)],
+  ["verified with allPassed missing", (({ allPassed: _a, ...x }) => x)(REMOVED_V1)],
+  ["verified with allPassed false", { ...REMOVED_V1, allPassed: false }],
+  ["a consistent removed-format pass is not a verdict any more", REMOVED_V1],
+  ["a removed-format incomplete is not a verdict any more", { ...REMOVED_V1, verdict: "incomplete", allPassed: false }],
+  ["the older format claiming a valid seal", { ...SEAL_OK, sealValid: true }],
+  ["the older format claiming allPassed", { ...SEAL_OK, allPassed: true }],
+  ["the older format claiming a clean scrub", { ...SEAL_OK, metadataScrubbed: true }],
+  ["the older format carrying regions", { ...SEAL_OK, regionCount: 3 }],
+  ["the older format carrying a decision channel", { ...SEAL_OK, decisionChannel: "cli" }],
+  ["the older format carrying v2 pass values", { ...SEAL_OK, ...V2_PASS }],
+  ["the older format beside a removed seal", { ...SEAL_OK, sealRemoved: true }],
+  ["the older format without carriesAuditReport", (({ carriesAuditReport: _c, ...x }) => x)(SEAL_OK)],
   ["sealValid is a string", { ...SEAL_OK, sealValid: "true" }],
   ["seal_invalid carrying the v2 pass values", { ok: true, verdict: "seal_invalid", sealValid: false, ...V2_PASS }],
   ["seal_invalid with a valid seal", { ok: true, verdict: "seal_invalid", sealValid: true }],
-  ["v1 verified carrying v2 pass values", { ...SEAL_OK, ...V2_PASS }],
+  ["a removed-format verified carrying v2 pass values", { ...REMOVED_V1, ...V2_PASS }],
   ["unknown verdict word", { ...SEAL_OK, verdict: "valid" }],
   ["verdict missing", (({ verdict: _v, ...x }) => x)(SEAL_OK)],
   ["unsupported version with no version", { ok: true, verdict: "seal_unsupported_version", sealValid: null }],
@@ -286,18 +299,20 @@ for (const tool of ["verify_seal", "verify_document"] as const) {
           assert.equal(res.isError, true, `${tool} / ${label}`);
         }
         // The two the review named must be execution failures, not a completed verdict.
-        if (label.startsWith("bare") || label.startsWith("verified with sealValid false") || label.startsWith("seal_invalid carrying")) {
+        if (label.startsWith("bare") || label.startsWith("verified with sealValid false") || label.startsWith("seal_invalid carrying") || label.startsWith("the older format claiming")) {
           assert.equal(res.isError, true, `${tool} / ${label}`);
           assert.equal(sc, undefined, `${tool} / ${label}`);
         }
       }
-      // A consistent v1 pass and a consistent v2 pass still pass.
+      // A consistent older-format reply and a consistent v2 pass are completed results, and still never a pass.
       r.script({ verify_seal: SEAL_OK });
       const v1 = await r.call(tool);
       // Contract §3.5: a seal is integrity only. A consistent reply is a completed result, and still never a pass.
       assert.equal(v1.isError, false);
       assert.equal(v1.structuredContent.outcome, "incomplete");
-      assert.equal(v1.structuredContent.embeddedReport.verifierVerdict, "verified");
+      assert.equal(v1.structuredContent.embeddedReport.verifierVerdict, "seal_older_format");
+      assert.equal(v1.structuredContent.seal.state, "older_format");
+      assert.equal(v1.structuredContent.embeddedReport.sealValid, null);
       r.script({ verify_seal: { ok: true, verdict: "unsupported_schema", sealValid: null, sealFingerprint: "ab12", ...V2_PASS } });
       const v2 = await r.call(tool);
       assert.equal(v2.structuredContent.outcome, "incomplete");
@@ -370,7 +385,7 @@ test("card: parses the whole envelope: a wrapper that disagrees with its result,
 test("card: a seal result that disagrees with itself, lacks a field, or carries an error flag is the error state", () => {
   const sealSc = (over: Record<string, unknown> = {}) => ({
     outcome: "incomplete",
-    seal: { state: "held", version: null, eraLabel: "classical-era seal (v1)", fingerprint: "ab12cd34ef56", keyKind: null },
+    seal: { state: "held", version: null, fingerprint: "ab12cd34ef56", keyKind: null },
     embeddedReport: null,
     ...over,
   });

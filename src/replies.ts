@@ -19,7 +19,7 @@
 
 import { legsDisagree, type ResultLike, type VerdictLike } from "./verdict-rule.js";
 import { LARGE_IMAGES_LINE, OUTCOMES, type CheckLeg, type ParsedAudit, type ParsedVerify, type ScanLeg } from "./outcome.js";
-import { isProductNotice, LEGACY_CAUTION_PREFIX } from "./seal.js";
+import { isProductNotice } from "./seal.js";
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; reason: string };
 const fail = <T>(reason: string): Parsed<T> => ({ ok: false, reason });
@@ -365,10 +365,9 @@ export const SEAL_REPLY_VERDICTS = [
   "no_report",
   "seal_invalid",
   "seal_unsupported_version",
+  "seal_older_format",
   "report_unparseable",
   "unsupported_schema",
-  "incomplete",
-  "verified",
 ] as const;
 const USER_VERDICTS = ["safe_to_send", "needs_review", "cannot_verify"];
 
@@ -384,8 +383,9 @@ const V2_OVERALLS: Record<string, [string, boolean]> = {
  * What the engine's seal reply must hold, and must not contradict (crates/omitly-cli/src/main.rs
  * `do_verify_seal_with`; crates/omitly-seal/src/lib.rs `VerifyResult`, `verify_report_bytes`).
  *
- * v1 vocabulary: "verified" is `seal_valid && all_passed`; "incomplete" is a valid seal over a report
- * that did not pass; "seal_invalid" is an invalid seal. `sealRemoved` (omitly#1591) is a REASON for a
+ * "seal_invalid" is an invalid seal. "seal_older_format" (omitly#1821 part C) is the older seal format: nothing was checked, so
+ * `sealValid` is null and no claim from the file's report is carried. The v1 "verified" and "incomplete" verdicts are gone: a reply
+ * that says either is refused, never read as a pass. `sealRemoved` (omitly#1591) is a REASON for a
  * failed seal (`with_seal_removed` sets it only beside `seal_valid` false, or `audit_v2_seal_valid`
  * `Some(false)`), so a pass beside `sealRemoved: true` contradicts itself.
  *
@@ -409,7 +409,7 @@ export function parseSealReply(res: unknown, opts: { structured?: boolean } = {}
   const v2 = res.auditV2Recognized === true || (opts.structured === true && res.userVerdict !== undefined && res.userVerdict !== null);
   if (res.auditV2Recognized !== undefined && typeof res.auditV2Recognized !== "boolean") return fail("auditV2Recognized is not a flag");
   const sealValid = res.sealValid;
-  if (verdict !== "seal_unsupported_version") {
+  if (verdict !== "seal_unsupported_version" && verdict !== "seal_older_format") {
     if (sealValid !== null && typeof sealValid !== "boolean") return fail("sealValid is missing or not a flag");
     if (sealValid === null && verdict !== "unsupported_schema") return fail("sealValid is null for a verdict that needs a flag");
   }
@@ -421,33 +421,6 @@ export function parseSealReply(res: unknown, opts: { structured?: boolean } = {}
   const carriesV2 = v2 || (uv !== undefined && uv !== null) || (res.auditV2Overall !== undefined && res.auditV2Overall !== null);
   const removed = res.sealRemoved === true;
   switch (verdict) {
-    case "verified":
-      if (sealValid !== true || res.allPassed !== true) return fail("verified without a valid seal and allPassed");
-      if (removed) return fail("verified beside a removed seal");
-      if (carriesV2) return fail("a v1 verified carries v2 verdict fields");
-      if (!opts.structured) {
-        // A v1 report's pass is `all_passed` (every region verified, metadata scrubbed unless its preservation was
-        // requested, no engine warning: redaction-core engine.rs `all_passed`), gated on the seal (lib.rs). The reply always
-        // sends `metadataScrubbed`, the report's `warnings` (its product notices, plus the verifier's legacy CAUTION line
-        // exactly when `legacyUnboundVerdict` is true, lib.rs:1087) and `legacyUnboundVerdict` (main.rs verified reply).
-        if (typeof res.metadataScrubbed !== "boolean") return fail("verified without metadataScrubbed");
-        if (!Array.isArray(res.warnings) || !res.warnings.every((w) => typeof w === "string")) return fail("verified without its warnings list");
-        if (typeof res.legacyUnboundVerdict !== "boolean") return fail("verified without legacyUnboundVerdict");
-        const ws = res.warnings as string[];
-        // errata C1: only the VERIFIER's own caution is tied to the flag: it is inserted at index 0 exactly when `legacyUnboundVerdict` is true
-        // (omitly-seal lib.rs:1087). The report's own warnings are copied unchanged from the file (lib.rs:1055), so a self-sealed report may
-        // hold a CAUTION-looking line of its own with the flag false; that is a report warning (S7), not a malformed reply.
-        if (res.legacyUnboundVerdict === true && !(ws.length > 0 && ws[0]!.startsWith(LEGACY_CAUTION_PREFIX))) return fail("legacyUnboundVerdict is true without the verifier's caution at the head of the warnings");
-      } else if (typeof res.metadataScrubbed !== "boolean" || !Array.isArray(res.warnings)) {
-        // The tool's own structured result of a v1 pass carries both (the server refused the reply otherwise).
-        return fail("a verified result without metadataScrubbed and warnings");
-      }
-      break;
-    case "incomplete":
-      if (sealValid !== true || res.allPassed !== false) return fail("incomplete without a valid seal and allPassed false");
-      if (removed) return fail("incomplete beside a removed seal");
-      if (carriesV2) return fail("a v1 incomplete carries v2 verdict fields");
-      break;
     case "seal_invalid":
       if (sealValid !== false) return fail("seal_invalid beside a valid seal");
       if (carriesV2) return fail("seal_invalid carries v2 verdict fields");
@@ -492,6 +465,16 @@ export function parseSealReply(res: unknown, opts: { structured?: boolean } = {}
       }
       break;
     }
+    case "seal_older_format":
+      // The one state with no claim at all: sealValid null, nothing read from the report, nothing v2, no removed seal.
+      if (sealValid !== null && sealValid !== undefined) return fail("sealValid is set for the older format");
+      if (typeof res.carriesAuditReport !== "boolean" && !opts.structured) return fail("carriesAuditReport is missing");
+      if (removed) return fail("the older format beside a removed seal");
+      if (carriesV2) return fail("the older format carries v2 verdict fields");
+      for (const k of ["allPassed", "metadataScrubbed", "regionCount", "pageCount", "warnings", "decisionChannel", "sealFingerprint", "inputSha256", "outputSha256", "sourceFilename", "outputFilename"] as const) {
+        if (res[k] !== undefined && res[k] !== null) return fail(`the older format carries a claim (${k})`);
+      }
+      break;
     case "seal_unsupported_version":
       if (typeof res.sealVersion !== "string" || res.sealVersion.length === 0) return fail("sealVersion is missing");
       if (typeof res.carriesAuditReport !== "boolean") return fail("carriesAuditReport is missing");
@@ -725,6 +708,6 @@ export function parseSealEnvelope(sc: unknown): Parsed<Record<string, unknown>> 
   if (!isRecord(sc)) return fail("not an object");
   if (!(OUTCOMES as readonly unknown[]).includes(sc.outcome)) return fail("outcome is missing or unknown");
   if (sc.outcome === "safe_to_send") return fail("a seal result cannot be a pass");
-  if (!isRecord(sc.seal) || !["held", "invalid", "removed", "none", "unsupported"].includes(sc.seal.state as string)) return fail("seal.state is missing or unknown");
+  if (!isRecord(sc.seal) || !["held", "invalid", "removed", "none", "unsupported", "older_format"].includes(sc.seal.state as string)) return fail("seal.state is missing or unknown");
   return { ok: true, value: sc };
 }

@@ -1391,12 +1391,12 @@
   {
    "pdf": "omitly-mcp/tests/fixtures/large-image-2057/E-pasted-300x129.pdf",
    "reply": {
-    "verdict": "safe_to_send",
+    "verdict": "needs_review",
     "blocking": false,
     "result": {
-     "state": "safe_to_send",
+     "state": "needs_review",
      "blocking": false,
-     "summary": "Every mandatory check that applies to this file passed. 1 page checked. 6 of the 15 checks did not apply to this file (below).",
+     "summary": "This file has large images that Omitly did not check. Review them before sending.",
      "pagesTotal": 1,
      "pagesRead": 1,
      "checked": [
@@ -1443,7 +1443,14 @@
       }
      ],
      "problems": [],
-     "review": [],
+     "review": [
+      {
+       "text": "Images on page 1 are large or could not be measured, so what they show was not checked. Omitly does not read text inside images. Look at them before sending.",
+       "pages": [
+        1
+       ]
+      }
+     ],
      "information": [
       {
        "text": "The file has document properties or metadata, such as an author or a title. A check does not remove them."
@@ -1451,7 +1458,7 @@
      ],
      "decisions": [],
      "reasons": [],
-     "checkedAt": "2026-12-07T23:34:19Z",
+     "checkedAt": "2026-12-19T12:31:10Z",
      "omitlyVersion": "0.1.0",
      "sha256": "6e9535892c1c0241b5ee991bfa13f9aa376125a5f840cb026abbf7b21ac90667",
      "canWrite": false,

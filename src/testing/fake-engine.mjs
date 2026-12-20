@@ -247,35 +247,26 @@ function handle(req) {
       return { ok: true, masked, pages: [{ page: 0, contentDecoded: true, text, spans }] };
     }
     case "verify_seal": {
-      // A canned "verified" seal response — verify_seal's fields (fingerprint,
-      // hashes, filenames, license provenance) are all engine-computed
-      // metadata, never document text, so this fixture doesn't need to read
-      // req.pdfPath at all to exercise the MCP layer's schema + masking.
+      // A canned engine reply for verify_seal. The engine can no longer produce a "verified" v1 pass (omitly#1821
+      // part C): the one reply it still gives for a file in the older seal format is `seal_older_format`, with no
+      // validity and no claim. The fixture does not need to read req.pdfPath at all to exercise the MCP layer's
+      // schema + masking.
       return {
         ok: true,
-        verdict: "verified",
-        sealValid: true,
-        sealFingerprint: "fake-seal-fingerprint-0123456789abcdef",
-        // omitly#1588: the real engine adds this for a v1 seal.
-        sealEraLabel: "classical-era seal (v1)",
-        allPassed: true,
-        metadataScrubbed: true,
-        // The verifier's flag for a pre-#506 seal (main.rs verified reply); this fixture is a current-build report.
-        legacyUnboundVerdict: false,
-        regionCount: 3,
-        pageCount: 1,
-        warnings: [],
-        licenseProvenance: {
-          valid: true,
-          licenseId: "fake-license-id",
-          licensedTo: "Fake Engine Test Fixture",
-          product: "omitly",
-          reason: null,
-        },
-        inputSha256: "a".repeat(64),
-        outputSha256: "b".repeat(64),
-        sourceFilename: "canary.pdf",
-        outputFilename: "canary.pdf",
+        verdict: "seal_older_format",
+        carriesAuditReport: true,
+        sealValid: null,
+        sealFingerprint: null,
+        allPassed: null,
+        metadataScrubbed: null,
+        regionCount: null,
+        pageCount: null,
+        warnings: null,
+        inputSha256: null,
+        outputSha256: null,
+        sourceFilename: null,
+        outputFilename: null,
+        omitlyVersion: null,
       };
     }
     case "check": {

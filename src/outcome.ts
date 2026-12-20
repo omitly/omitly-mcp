@@ -8,7 +8,7 @@
  * Browser-safe: no Node imports (the card bundle includes it).
  */
 import { engineIncompleteDisclosure } from "./coverage-rule.js";
-import { isProductNotice, LEGACY_CAUTION_PREFIX, type NormalizedSealResult } from "./seal.js";
+import { isProductNotice, type NormalizedSealResult } from "./seal.js";
 import { legsDisagree, notAPassLead, pagesPhrase, SEALED_REPORT_PREFIX, type ResultLike } from "./verdict-rule.js";
 
 export const OUTCOMES = ["safe_to_send", "needs_review", "not_a_pass", "incomplete"] as const;
@@ -72,6 +72,8 @@ export const WHY = {
   W18: (where: string) => `images on ${where} are large or could not be measured, so their content was not checked (this check does no OCR)`,
   /** omitly#2057 (contract C6b (2)): the native engine did not say which pages hold large images. */
   W19: (where: string) => `an image on ${where} could not be measured by this version of the Omitly app, so its content was not checked: update the app`,
+  /** omitly#1821 part C (S9): a file in the older seal format. Nothing in its seal or report was read, so it is neither a pass nor "no seal". */
+  W20: "the seal in this file is in an older format that this version no longer checks",
 } as const;
 
 /** The engine's `not_scanned` line for `coverage.large_image_pages` (detect.rs `LARGE_IMAGES_NOT_SCANNED`): exact string. It appears exactly
@@ -176,22 +178,18 @@ export function capped(base: Issued | null, caps: readonly Cap[]): Issued {
 // Seal tools (contract §3.5): a seal is integrity only; the outcome is never safe_to_send.
 // ---------------------------------------------------------------------------------------------------
 
-/** The §3.5 table S1-S8 (first match wins), always followed by W8 at `incomplete`. */
+/** The §3.5 table S1-S9 (first match wins), always followed by W8 at `incomplete`. S3, S6 and the v1 half of S7 belonged to the
+ *  older seal format and are gone (omitly#1821 part C); S9 is its row: the outcome is `incomplete` and nothing in the file is read. */
 export function sealCaps(res: NormalizedSealResult): Cap[] {
-  const v1Held = res.sealValid === true && (res.verdict === "verified" || res.verdict === "incomplete" || res.verdict === "no_report");
   const v2Held = res.auditV2Recognized === true && res.auditV2SealValid === true && (res.sealVerdict === null || res.sealVerdict === "valid");
   const w8: Cap = { at: "incomplete", why: WHY.W8 };
   const row = (): Cap | null => {
     if (res.sealRemoved === true) return { at: "not_a_pass", why: WHY.W13(true) }; // S1
     if (res.verdict === "seal_invalid" || (res.verdict === "report_unparseable" && res.sealValid === false)) return { at: "not_a_pass", why: WHY.W13(false) }; // S2
-    if (v1Held && res.verdict === "incomplete") return { at: "not_a_pass", why: WHY.W14 }; // S3
+    if (res.verdict === "seal_older_format") return { at: "incomplete", why: WHY.W20 }; // S9
     if (v2Held && res.auditV2Overall === "unsafe") return { at: "not_a_pass", why: WHY.W14 }; // S4
     if (v2Held && (res.auditV2Overall === "review_required" || res.auditV2Overall === "pass_with_operator_decisions")) return { at: "needs_review", why: WHY.W15 }; // S5
-    if (v1Held && res.verdict === "verified" && res.metadataScrubbed !== true) return { at: "needs_review", why: WHY.W10 }; // S6
-    // S7. CONTRACT-QUESTION: the table reads "v1Held, and a warnings entry that is neither a product notice nor a verifier-own
-    // line; or any sealWarnings entry". sealWarnings exist only for a v2 seal, so the fail-safe reading applies the second
-    // clause whether or not v1Held.
-    if (v1Held && (res.warnings ?? []).some((w, i) => !isProductNotice(w) && !(i === 0 && res.legacyUnboundVerdict === true && w.startsWith(LEGACY_CAUTION_PREFIX)))) return { at: "needs_review", why: WHY.W17 };
+    // S7: any sealWarnings entry (they exist only for a v2 seal).
     if ((res.sealWarnings ?? []).length > 0) return { at: "needs_review", why: WHY.W17 };
     return null; // S8
   };
@@ -200,13 +198,13 @@ export function sealCaps(res: NormalizedSealResult): Cap[] {
 }
 
 /** `seal.state` of the structured result (contract §6.1): the first match. */
-export function sealState(res: NormalizedSealResult): "held" | "invalid" | "removed" | "none" | "unsupported" {
+export function sealState(res: NormalizedSealResult): "held" | "invalid" | "removed" | "none" | "unsupported" | "older_format" {
   if (res.sealRemoved === true) return "removed";
   if (res.verdict === "seal_invalid" || (res.verdict === "report_unparseable" && res.sealValid === false)) return "invalid";
   if (res.verdict === "seal_unsupported_version") return "unsupported";
-  const v1Held = res.sealValid === true && (res.verdict === "verified" || res.verdict === "incomplete" || res.verdict === "no_report");
+  if (res.verdict === "seal_older_format") return "older_format";
   const v2Held = res.auditV2Recognized === true && res.auditV2SealValid === true && (res.sealVerdict === null || res.sealVerdict === "valid");
-  return v1Held || v2Held ? "held" : "none";
+  return v2Held ? "held" : "none";
 }
 
 // ---------------------------------------------------------------------------------------------------

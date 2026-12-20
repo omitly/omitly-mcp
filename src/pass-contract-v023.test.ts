@@ -127,7 +127,7 @@ test("V3: the seal card shows a fingerprint only if it is colon-hex; no engine-d
   const r = await rig("stub", null, { docName: NAME });
   try {
     for (const fp of [HOSTILE, "verified", "ab12:cd34", "ab12cd34ef56"]) {
-      r.script({ verify_seal: Object.assign(sealGold("positive/clean-sealed.pdf"), { sealFingerprint: fp }) });
+      r.script({ verify_seal: Object.assign(sealGold("compat/v5.3.0.pdf"), { sealFingerprint: fp }) });
       const res = await r.call("verify_seal");
       const strings = cardStrings(res, r.doc);
       assert.deepEqual(cardHits(strings, res.structuredContent.outcome), [], `${JSON.stringify(fp)}`);
@@ -171,7 +171,7 @@ test("E9a: every hostile E9 case that has a card renders a card with no matcher 
     r.script({
       find,
       check: goldenCheck(SAMPLE),
-      verify_seal: Object.assign(sealGold("positive/clean-sealed.pdf"), { sealFingerprint: HOSTILE, sourceFilename: HOSTILE }),
+      verify_seal: Object.assign(sealGold("compat/v5.3.0.pdf"), { sealFingerprint: HOSTILE, sourceFilename: HOSTILE }),
     });
     const cases: [string, any][] = [
       ["check_redaction", await r.call("check_redaction")],

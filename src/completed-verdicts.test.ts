@@ -85,8 +85,9 @@ const V2 = { verdict: "unsupported_schema", sealValid: null, auditV2Recognized: 
 
 /** Every completed verdict of the seal tools, as the ENGINE sends it. `pass` = begins with ✅. */
 const SEAL_CASES: { name: string; reply: Record<string, unknown>; pass: boolean; says: RegExp }[] = [
-  { name: "v1 verified", reply: { verdict: "verified", sealValid: true, allPassed: true, metadataScrubbed: true, warnings: [], legacyUnboundVerdict: false, sealEraLabel: "classical-era seal (v1)" }, pass: false, says: /integrity only/ },
-  { name: "v1 incomplete (seal valid, redaction did not fully pass)", reply: { verdict: "incomplete", sealValid: true, allPassed: false }, pass: false, says: /failed redaction/ },
+  // omitly#1821 part C: the older seal format, with and without a report in the file: its own words, never a pass.
+  { name: "seal_older_format (the file carries a report)", reply: { verdict: "seal_older_format", sealValid: null, carriesAuditReport: true, sealFingerprint: null, pageCount: null }, pass: false, says: /Older seal format this version no longer checks/ },
+  { name: "seal_older_format (no report)", reply: { verdict: "seal_older_format", sealValid: null, carriesAuditReport: false, sealFingerprint: null, pageCount: null }, pass: false, says: /Older seal format this version no longer checks/ },
   { name: "seal_invalid", reply: { verdict: "seal_invalid", sealValid: false }, pass: false, says: /does not verify/ },
   { name: "seal removed", reply: { verdict: "seal_invalid", sealValid: false, sealRemoved: true }, pass: false, says: /Seal removed/ },
   { name: "no_report", reply: { verdict: "no_report", sealValid: false }, pass: false, says: /No Omitly audit report|Seal verdict: no_report/ },

@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { parseRedactAudit, parseSealReply } from "./replies.js";
 import { capped, sealCaps } from "./outcome.js";
-import { normalizeSealResult } from "./seal.js";
+import { isVerifierOwnLine, normalizeSealResult } from "./seal.js";
 import { assertLead, matcherHits } from "./testing/matcher.js";
 import { ENV_KEYS, clone, native, rig, textOf } from "./testing/rig.js";
 
@@ -52,7 +52,7 @@ test("E9 [full server]: every document tool, with a hostile file name, hostile e
       redact: (() => { const x = clone(native.redact[0].reply); x.output = `/x/${NAME}`; return x; })(),
       redact_entities: (() => { const x = clone(native.redact_entities[0].reply); x.output = `/x/${NAME}`; x.redacted[0].preview = HOSTILE; return x; })(),
       create: { ok: true, output: `/x/${NAME}` },
-      verify_seal: Object.assign(sealGold("positive/clean-sealed.pdf"), { sealFingerprint: HOSTILE, sourceFilename: HOSTILE, outputFilename: HOSTILE }),
+      verify_seal: Object.assign(sealGold("compat/v5.3.0.pdf"), { sealFingerprint: HOSTILE, sourceFilename: HOSTILE, outputFilename: HOSTILE }),
     });
     r.sidecar();
     for (const tool of ["check_redaction", "verify_redaction", "find_sensitive_regions"]) sweep(`${tool} (named file)`, await r.call(tool), seen);
@@ -63,8 +63,8 @@ test("E9 [full server]: every document tool, with a hostile file name, hostile e
     // an unsupported seal whose version token and fingerprint are hostile
     r.script({ verify_seal: { ok: true, verdict: "seal_unsupported_version", sealValid: null, sealVersion: HOSTILE, carriesAuditReport: true, sealFingerprint: HOSTILE, pageCount: 2 } });
     for (const tool of ["verify_seal", "verify_document"]) sweep(`${tool} (hostile version)`, await r.call(tool), seen);
-    // a v1 seal that is valid (S8): its fingerprint is printed
-    r.script({ verify_seal: Object.assign(sealGold("positive/clean-sealed.pdf"), { sealFingerprint: "ab12:cd34", legacyUnboundVerdict: true }) });
+    // a v2 seal that is valid (S8): its fingerprint is printed
+    r.script({ verify_seal: Object.assign(sealGold("compat/v5.3.0.pdf"), { sealFingerprint: "ab12:cd34" }) });
     for (const tool of ["verify_seal", "verify_document"]) sweep(`${tool} (held seal)`, await r.call(tool), seen);
 
     // B. an engine that answers ok:false with a hostile error, for every tool that echoes one.
@@ -154,7 +154,7 @@ test("G2: a held seal prints its fingerprint only if it is colon-hex; anything e
   const r = await rig("stub", null);
   try {
     for (const fp of [HOSTILE, "ab12cd34ef56", "ab:12:cd"]) {
-      r.script({ verify_seal: Object.assign(sealGold("positive/clean-sealed.pdf"), { sealFingerprint: fp }) });
+      r.script({ verify_seal: Object.assign(sealGold("compat/v5.3.0.pdf"), { sealFingerprint: fp }) });
       const res = await r.call("verify_seal");
       const t = textOf(res);
       assert.deepEqual(matcherHits(t, res.structuredContent.outcome), [], `${JSON.stringify(fp)}\n${t}`);
@@ -253,26 +253,17 @@ test("G5: the real off-page sources map to their categories in the check text; t
   }
 });
 
-// ---- C1: a self-sealed report's CAUTION line is a report warning, not row 0 ----------------------------------------------------------------------------------
+// ---- C1: the pre-omitly#506 CAUTION line belonged to the older seal format ----------------------------------------------------------------------------------
 
-test("C1: a v1 seal reply with a CAUTION-prefixed report warning and legacyUnboundVerdict false parses, and is needs_review (S7); only the verifier's own index-0 CAUTION is tied to the flag", () => {
+test("C1 (omitly#1821 part C): the verifier no longer adds a CAUTION line, so a CAUTION-prefixed warning is never a verifier-own line, and an older-format reply carries no warnings at all", () => {
   const CAUTION = "CAUTION: this file was sealed by a build predating the omitly#506 sign-path gate — a valid seal here proves integrity since sealing, not that the verdict describes this content";
-  const current = () => { const g = sealGold("positive/clean-sealed.pdf"); g.legacyUnboundVerdict = false; g.warnings = g.warnings.filter((w: string) => !w.startsWith("CAUTION:")); return g; };
-  assert.equal(parseSealReply(current()).ok, true, "positive control");
-  const selfSealed = current();
-  selfSealed.warnings = [...selfSealed.warnings, CAUTION];
-  assert.equal(parseSealReply(selfSealed).ok, true, "a report's own CAUTION line, flag false: a reply");
-  const caps = sealCaps(normalizeSealResult(selfSealed));
-  assert.equal(capped(null, caps).outcome, "needs_review");
-  assert.ok(caps.some((c) => c.why === "the verifier raised a warning"), JSON.stringify(caps));
-  // The verifier's own line: legacy true needs the CAUTION at index 0.
-  const legacy = sealGold("positive/clean-sealed.pdf");
-  assert.equal(legacy.legacyUnboundVerdict, true);
-  assert.equal(parseSealReply(legacy).ok, true, "the real legacy golden");
-  assert.equal(capped(null, sealCaps(normalizeSealResult(legacy))).outcome, "incomplete", "the verifier's own CAUTION adds no S7");
-  const noCaution = sealGold("positive/clean-sealed.pdf");
-  noCaution.warnings = noCaution.warnings.filter((w: string) => !w.startsWith("CAUTION:"));
-  assert.equal(parseSealReply(noCaution).ok, false, "legacy true without its CAUTION: row 0");
+  assert.equal(isVerifierOwnLine(CAUTION), false, "a report's own CAUTION-looking line is a report warning");
+  assert.equal(isVerifierOwnLine("UNVERIFIED: the seal does not verify"), true);
+  const real = sealGold("positive/clean-sealed.pdf");
+  assert.equal(real.verdict, "seal_older_format");
+  assert.equal(parseSealReply(real).ok, true, "the real older-format golden");
+  assert.equal(parseSealReply({ ...real, warnings: [CAUTION] }).ok, false, "an older-format reply with a warnings list is no seal reply");
+  assert.equal(normalizeSealResult({ ...real, warnings: [CAUTION] }).warnings, null, "and none reaches the result");
 });
 
 // ---- C3: the coverage text holds no matcher token -----------------------------------------------------------------------------------------------------
