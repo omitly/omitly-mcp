@@ -977,7 +977,7 @@
         "pages": [
          1
         ],
-        "text": "The file has text on page 1 that is not shown and is not part of a scanned image. Anyone can copy it out. Select all the text to read it, or remove it, before sending."
+        "text": "The file has text on page 1 that is not shown and is not part of a page-sized scan. Anyone can copy it out. Select all the text to read it, or remove it, before sending."
        }
       ],
       "sha256": "8db7cced0b4e767abfca868ade1823dc824d7774f7afe6e78be566f9d3e77be3",

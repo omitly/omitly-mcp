@@ -95,7 +95,9 @@ export function allowedRoot(): string {
   } catch {
     throw new Error(
       `OMITLY_ALLOWED_DIR does not exist or is unreadable: ${root}. ` +
-        `Point it at the directory the agent may read/write PDFs in.`,
+        `Point it at the directory the agent may read/write PDFs in. ` +
+        `With the Omitly plugin, choose the folder in the plugin's settings ` +
+        `(in Claude Code: /plugin, then Installed, then Omitly, then Configure options).`,
     );
   }
 }
@@ -214,8 +216,10 @@ export function expandHome(
 function refusal(what: string, p: string, root: string): Error {
   return new Error(
     `${what} "${p}" is outside the allowed directory (${root}). ` +
-      `This server only touches files under that directory; ` +
-      `set OMITLY_ALLOWED_DIR in the MCP config to change it.`,
+      `This server only touches files under that directory. ` +
+      `To change it with the Omitly plugin, choose the folder in the plugin's settings ` +
+      `(in Claude Code: /plugin, then Installed, then Omitly, then Configure options). ` +
+      `Otherwise, set OMITLY_ALLOWED_DIR in the MCP config.`,
   );
 }
 

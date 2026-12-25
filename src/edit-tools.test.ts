@@ -589,7 +589,10 @@ test("2075 row 13d: a path with no ~ reads exactly as before (sub/out.pdf is wri
           "extract_pages",
           extract("../out.pdf"),
           `output path "../out.pdf" is outside the allowed directory (${root}). ` +
-            `This server only touches files under that directory; set OMITLY_ALLOWED_DIR in the MCP config to change it.`,
+            `This server only touches files under that directory. ` +
+            `To change it with the Omitly plugin, choose the folder in the plugin's settings ` +
+            `(in Claude Code: /plugin, then Installed, then Omitly, then Configure options). ` +
+            `Otherwise, set OMITLY_ALLOWED_DIR in the MCP config.`,
         );
       }),
   );

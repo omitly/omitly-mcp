@@ -1,0 +1,8 @@
+{
+  "name": "omitly-plugin",
+  "version": "5.7.5",
+  "private": true,
+  "dependencies": {
+    "omitly-mcp": "5.7.5"
+  }
+}

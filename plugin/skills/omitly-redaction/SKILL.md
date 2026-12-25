@@ -27,10 +27,16 @@ check.
 
 1. **Local file path in, report out.** Never ask the user to paste or upload the
    document and never upload it yourself. If the user attaches or pastes a PDF
-   into the chat instead of giving a path, ask for the local path of the
-   original file; do not save the attachment to disk in order to scan it. Tell
-   them the attached copy has already left the machine, and continue only if
-   they acknowledge that.
+   into the chat instead of giving a path, tell them once that the attached copy
+   has already left the machine. Do not save the attachment to disk in order to
+   scan it. Ask for the local path of the original file and check it there. If
+   they have no path to give, or no Omitly tool is available, offer Omitly's free
+   web checker (https://omitly.app/redaction-leak-checker/?via=mcp), which checks
+   the file in their browser. Say that it does not report private details left
+   in plain view and does not read images, so its Safe to Send does not mean the
+   file holds nothing sensitive. Anything you notice in the attached copy
+   yourself is not Omitly's check: say so, and never call the file clean,
+   safe to send or properly redacted because of it.
 2. **Fail closed, with Omitly's tools only.** Each Omitly tool's full name
    starts with one of three prefixes, depending on how Omitly was installed:
    - from this plugin: `mcp__plugin_omitly_omitly__`, as in
@@ -47,10 +53,15 @@ check.
    do not call it and do not pass it the PDF. Use one install for the whole
    task; if more than one is present, use the first in this list. If none of
    them is available, say the check needs Omitly's local server (free, no
-   licence; in Claude Desktop, Omitly's Desktop extension) and stop. Reading the
-   PDF yourself and eyeballing it is not a redaction check. These tools read
-   PDFs only: for any other file type say so and do not convert it. Check the
-   file extension first.
+   licence) and stop. In the Claude desktop app's chat and Cowork, that server
+   is Omitly's Desktop extension, a separate install from this plugin: tell the
+   user to install it, or turn it on if they have it, and give them the link
+   https://omitly.app/mcp/?via=mcp#claude-desktop. In Claude Code, which
+   includes the desktop app's Code tab, the plugin's own server provides the
+   tools: say it has not started, and do not send the user to the extension.
+   Reading the PDF yourself and eyeballing it is not a redaction check. These
+   tools read PDFs only: for any other file type say so and do not convert it.
+   Check the file extension first.
 3. **Never echo a raw sensitive value.** The tools return masked previews
    (`•••-••-6789`) on purpose. Report by kind, page and count, and drive any
    action by page + coordinates, never by repeating the secret. Region `page`
@@ -86,8 +97,11 @@ check.
 6. **Respect the allowed directory.** If a path is refused as outside the allowed
    directory, tell the user to move the file there or choose another folder.
    With Omitly's Claude Desktop extension, the folder is the extension's 'Folder
-   Omitly can scan' setting in Claude Desktop, not an MCP config. Otherwise,
-   change `OMITLY_ALLOWED_DIR` in their MCP config. Do not copy the file yourself.
+   Omitly can scan' setting in Claude Desktop, not an MCP config. With the
+   Omitly plugin, it is the plugin's 'Folder Omitly can use' setting (in Claude
+   Code: `/plugin`, then Installed, then Omitly, then Configure options).
+   Otherwise, change `OMITLY_ALLOWED_DIR` in their MCP config. Do not copy the
+   file yourself.
 7. **A removal tool that says "Nothing was removed" means nothing was removed.**
    Relay its text to the user as written (it says whether to open Omitly or where
    to switch on "Accept proposals in Omitly"), do not retry, and do not try

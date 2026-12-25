@@ -2,8 +2,9 @@
 
 Free on-device PDF tools for Claude: find sensitive content in a PDF, check whether a
 redacted PDF still exposes sensitive text, and merge, split, extract and edit pages. The
-PDF is not uploaded; the findings (masked previews, never raw values) go to your Claude
-conversation.
+PDF is not uploaded; what a tool returns goes to your Claude conversation. Findings come with
+masked previews. Text read from a PDF has recognised identifiers masked by default, but other
+text, such as a name, comes through as written, and Claude can ask for the text unmasked.
 
 Licence: the Omitly End User Licence Agreement, https://omitly.app/eula. Installing or using this package accepts it.
 
@@ -22,17 +23,39 @@ Licence: the Omitly End User Licence Agreement, https://omitly.app/eula. Install
 
 ## Install
 
+Omitly is listed in [Claude's plugin directory](https://claude.ai/customize/plugins/id/33be1010-29b1-4ec7-96bb-ed3cceb1867f%40anthropic-plugin-directory?via=directory). In Claude Desktop or Cowork, open **Plugins** (or **Customize**, then **Plugins**), select Omitly, then **Add**.
+
+In the Claude desktop app's chat and Cowork, the plugin adds the skills but not the
+tools. Install Omitly's Desktop extension as well:
+https://omitly.app/mcp/?via=mcp#claude-desktop
+
+For Claude Code, run this in a terminal:
+
 ```
-claude plugin marketplace add omitly/omitly-mcp
-claude plugin install omitly@omitly
+claude plugin install omitly@anthropic-plugin-directory --config allowed_dir="~/PDFs"
 ```
 
-Or inside a session: `/plugin marketplace add omitly/omitly-mcp`.
+Change `~/PDFs` to the folder your PDFs are in, not your home folder. The folder must already exist. Omitly only reads and writes inside it, so until one is set the skills load but the tools do not. To set or change it inside a Claude Code session, run `/plugin configure omitly@anthropic-plugin-directory`.
+
+If you installed `omitly@omitly` before, remove that copy with `claude plugin uninstall omitly@omitly`.
+
+## Try it
+
+Put your PDFs in the folder you chose for Omitly, then ask Claude in your own words. For example:
+
+- **Check a redacted PDF:** "Check redacted-letter.pdf before I send it. Is anything still
+  readable under the black boxes?"
+- **Find sensitive details:** "Find the sensitive details in statement.pdf and list them by
+  page."
+- **Put pages together:** "Merge cover.pdf and report.pdf into pack.pdf, then tell me how many
+  pages it has."
 
 ## What loads where
 
-The skills load everywhere the plugin is installed. The local MCP server runs in
-Claude Code and Cowork, not in claude.ai chat.
+The skills load everywhere the plugin is installed. The plugin's local MCP server
+runs in Claude Code: the terminal, the IDE extensions and the desktop app's Code tab.
+It does not run in the desktop app's chat or Cowork, where Omitly's Desktop extension
+provides the four check tools, or in claude.ai chat.
 
 ## Limits
 

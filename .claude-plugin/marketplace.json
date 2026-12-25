@@ -4,12 +4,12 @@
     "name": "Omitly",
     "url": "https://omitly.app/?via=mcp"
   },
-  "description": "Free on-device PDF tools for Claude: find sensitive content in a PDF, check whether a redacted PDF still exposes sensitive text, and merge, split, extract and edit pages. Your PDFs never leave your machine.",
+  "description": "Free on-device PDF tools for Claude: find sensitive content in a PDF, check whether a redacted PDF still exposes sensitive text, and merge, split, extract and edit pages. Omitly never uploads your PDFs.",
   "plugins": [
     {
       "name": "omitly",
       "source": "./plugin",
-      "description": "Free on-device PDF tools for Claude: find sensitive content in a PDF, check whether a redacted PDF still exposes sensitive text, and merge, split, extract and edit pages. Your PDFs never leave your machine.",
+      "description": "Free on-device PDF tools for Claude: find sensitive content in a PDF, check whether a redacted PDF still exposes sensitive text, and merge, split, extract and edit pages. Omitly never uploads your PDFs.",
       "category": "security",
       "keywords": [
         "pdf",

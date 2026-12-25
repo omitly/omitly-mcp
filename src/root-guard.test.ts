@@ -192,6 +192,7 @@ test("a path containing ${ that does not exist keeps today's startup error (it i
       (e: Error) => e.message,
     );
     assert.match(outcome, /OMITLY_ALLOWED_DIR does not exist or is unreadable/);
+    assert.match(outcome, /With the Omitly plugin, choose the folder in the plugin's settings/);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

@@ -429,8 +429,10 @@ function messageOf(fn: () => unknown): string {
 /** The whole outside-the-folder refusal, as this module words it. */
 const outsideMessage = (what: string, typed: string, root: string): string =>
   `${what} "${typed}" is outside the allowed directory (${root}). ` +
-  `This server only touches files under that directory; ` +
-  `set OMITLY_ALLOWED_DIR in the MCP config to change it.`;
+  `This server only touches files under that directory. ` +
+  `To change it with the Omitly plugin, choose the folder in the plugin's settings ` +
+  `(in Claude Code: /plugin, then Installed, then Omitly, then Configure options). ` +
+  `Otherwise, set OMITLY_ALLOWED_DIR in the MCP config.`;
 
 /** D3's whole message. */
 const cannotExpand = (typed: string): string =>
