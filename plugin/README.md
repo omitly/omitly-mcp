@@ -25,9 +25,9 @@ Licence: the Omitly End User Licence Agreement, https://omitly.app/eula. Install
 
 Omitly is listed in [Claude's plugin directory](https://claude.ai/customize/plugins/id/33be1010-29b1-4ec7-96bb-ed3cceb1867f%40anthropic-plugin-directory?via=directory). In Claude Desktop or Cowork, open **Plugins** (or **Customize**, then **Plugins**), select Omitly, then **Add**.
 
-In the Claude desktop app's chat and Cowork, the plugin adds the skills but not the
-tools. Install Omitly's Desktop extension as well:
-https://omitly.app/mcp/?via=mcp#claude-desktop
+In the Claude desktop app's chat and Cowork, the plugin adds the skills but not
+the tools. To run this plugin's tools, use Claude Code, which includes the
+desktop app's Code tab.
 
 For Claude Code, run this in a terminal:
 
@@ -54,8 +54,7 @@ Put your PDFs in the folder you chose for Omitly, then ask Claude in your own wo
 
 The skills load everywhere the plugin is installed. The plugin's local MCP server
 runs in Claude Code: the terminal, the IDE extensions and the desktop app's Code tab.
-It does not run in the desktop app's chat or Cowork, where Omitly's Desktop extension
-provides the four check tools, or in claude.ai chat.
+It does not run in the desktop app's chat or Cowork, or in claude.ai chat.
 
 ## Limits
 

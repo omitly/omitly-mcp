@@ -53,15 +53,14 @@ check.
    do not call it and do not pass it the PDF. Use one install for the whole
    task; if more than one is present, use the first in this list. If none of
    them is available, say the check needs Omitly's local server (free, no
-   licence) and stop. In the Claude desktop app's chat and Cowork, that server
-   is Omitly's Desktop extension, a separate install from this plugin: tell the
-   user to install it, or turn it on if they have it, and give them the link
-   https://omitly.app/mcp/?via=mcp#claude-desktop. In Claude Code, which
-   includes the desktop app's Code tab, the plugin's own server provides the
-   tools: say it has not started, and do not send the user to the extension.
-   Reading the PDF yourself and eyeballing it is not a redaction check. These
-   tools read PDFs only: for any other file type say so and do not convert it.
-   Check the file extension first.
+   licence; in Claude Desktop, Omitly's Desktop extension) and stop. If Omitly
+   came from its Claude plugin, that plugin's server does not run in the Claude
+   desktop app's chat or Cowork: tell the user that the plugin's check runs in
+   Claude Code, which includes the desktop app's Code tab. In Claude Code, say
+   the plugin's server has not started, and that it needs its folder setting
+   (rule 6). Reading the PDF yourself and eyeballing it is not a redaction
+   check. These tools read PDFs only: for any other file type say so and do not
+   convert it. Check the file extension first.
 3. **Never echo a raw sensitive value.** The tools return masked previews
    (`•••-••-6789`) on purpose. Report by kind, page and count, and drive any
    action by page + coordinates, never by repeating the secret. Region `page`
